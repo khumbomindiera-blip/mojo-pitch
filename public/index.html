@@ -1,0 +1,429 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mojo Pitch Room</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Arial, sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0; font-size: 1.25rem; }
+    .badge {
+      background: #1e293b;
+      border: 1px solid #334155;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      color: #93c5fd;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h3 { margin-top: 0; font-size: 1rem; color: #e2e8f0; }
+    video, img {
+      width: 100%;
+      max-height: 260px;
+      object-fit: cover;
+      border-radius: 10px;
+      background: #020617;
+    }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      padding: 9px 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      margin: 4px 4px 4px 0;
+    }
+    button:hover:not(:disabled) { background: #3b82f6; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.cue { background: #0d9488; }
+    button.cue:hover { background: #14b8a6; }
+    button.danger { background: #dc2626; }
+    input {
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      width: 100%;
+      margin-bottom: 6px;
+    }
+    .row { display: flex; gap: 6px; align-items: center; }
+    .row input { margin-bottom: 0; flex: 1; }
+    .log {
+      font-family: monospace;
+      font-size: 12px;
+      background: #020617;
+      padding: 10px;
+      border-radius: 8px;
+      max-height: 150px;
+      overflow-y: auto;
+      margin-top: 10px;
+      color: #94a3b8;
+    }
+    .host-only { display: none; }
+    body.is-host .host-only { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <h2>Mojo — Low-Bandwidth Pitch Room</h2>
+    <div id="status" class="badge">Connecting...</div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Live Stage (Pre-Cached Face)</h3>
+      <img id="faceStage" src="/avatar/neutral.jpg" alt="Presenter face" />
+      <div id="cacheStatus" style="margin-top:8px; font-size:13px; color:#cbd5e1;">
+        Waiting for room admission...
+      </div>
+
+      <h4 style="margin:14px 0 6px; font-size:0.9rem; color:#94a3b8;">Pitch Cue Cards (Your Voice)</h4>
+      <div id="cueList">No recorded clips yet.</div>
+
+      <h4 style="margin:14px 0 6px; font-size:0.9rem; color:#94a3b8;">Live Q&A (Cloud Neural Voice)</h4>
+      <div class="row">
+        <input id="sayInput" type="text" placeholder="Type live answer or greeting..." />
+        <button id="sayBtn">Speak</button>
+      </div>
+    </div>
+
+    <div class="card host-only">
+      <h3>Host Studio: Voice & Face Setup</h3>
+      <div style="margin-bottom:12px;">
+        <input id="clipNameInput" type="text" placeholder="Cue name (e.g. 1-hook, 2-problem)" />
+        <button id="recBtn">Record Cue</button>
+        <button id="stopRecBtn" class="danger" disabled>Stop & Save</button>
+      </div>
+
+      <video id="cam" autoplay playsinline muted></video>
+      <div style="margin-top:6px;">
+        <button id="startCamBtn">Start Camera</button>
+        <button id="autoCaptureBtn">Auto-Capture 7 Poses</button>
+      </div>
+      <div id="capturePrompt" style="margin-top:6px; font-size:13px; color:#93c5fd;">
+        Capture 7 poses once; guests auto-cache them on entry.
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Room & Waiting List</h3>
+      <div id="waitingList">No guests waiting yet.</div>
+      <div class="log" id="logBox"></div>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const isHost = params.get('role') === 'host';
+    if (isHost) document.body.classList.add('is-host');
+
+    const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${wsProtocol}//${location.host}`);
+
+    const logBox = document.getElementById('logBox');
+    const statusEl = document.getElementById('status');
+    const capturePrompt = document.getElementById('capturePrompt');
+    const cacheStatus = document.getElementById('cacheStatus');
+    const waitingListEl = document.getElementById('waitingList');
+    const cueListEl = document.getElementById('cueList');
+    const faceStage = document.getElementById('faceStage');
+    const camVideo = document.getElementById('cam');
+
+    const recBtn = document.getElementById('recBtn');
+    const stopRecBtn = document.getElementById('stopRecBtn');
+    const clipNameInput = document.getElementById('clipNameInput');
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let activeCycleTimer = null;
+
+    const POSES = [
+      { file: 'neutral.jpg', label: 'Calm face (mouth closed)' },
+      { file: 'closed.jpg', label: 'Lips pressed (M / B / P)' },
+      { file: 'vowel-a.jpg', label: 'Say "AH" (A)' },
+      { file: 'vowel-e.jpg', label: 'Say "EH" (E)' },
+      { file: 'vowel-i.jpg', label: 'Say "EE" (I)' },
+      { file: 'vowel-o.jpg', label: 'Say "OH" (O)' },
+      { file: 'vowel-u.jpg', label: 'Say "OO" (U)' }
+    ];
+
+    const MOUTH_FRAMES = ['closed.jpg', 'vowel-a.jpg', 'vowel-e.jpg', 'vowel-i.jpg', 'vowel-o.jpg', 'vowel-u.jpg'];
+
+    function log(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      logBox.prepend(div);
+    }
+
+    function setFace(file) {
+      faceStage.src = `/avatar/${file}`;
+    }
+
+    function stopMouthCycle() {
+      if (activeCycleTimer) {
+        clearInterval(activeCycleTimer);
+        activeCycleTimer = null;
+      }
+      setFace('neutral.jpg');
+    }
+
+    function startMouthCycle(durationMs = 4000) {
+      stopMouthCycle();
+      let idx = 0;
+      setFace(MOUTH_FRAMES[0]);
+      activeCycleTimer = setInterval(() => {
+        idx = (idx + 1) % MOUTH_FRAMES.length;
+        setFace(MOUTH_FRAMES[idx]);
+      }, 150);
+
+      return setTimeout(stopMouthCycle, durationMs);
+    }
+
+    function renderCueButtons(clips) {
+      if (!clips || !clips.length) {
+        cueListEl.textContent = 'No recorded clips yet.';
+        return;
+      }
+      cueListEl.innerHTML = '';
+      clips.forEach((clip) => {
+        const btn = document.createElement('button');
+        btn.className = 'cue';
+        btn.textContent = `▶ ${clip.name}`;
+        btn.onclick = () => {
+          ws.send(JSON.stringify({ type: 'play-audio', url: clip.url, name: clip.name }));
+          playRecordedVoice(clip.url);
+        };
+        cueListEl.appendChild(btn);
+      });
+    }
+
+    async function refreshClipsAndCache() {
+      const res = await fetch('/api/audio/list');
+      const data = await res.json();
+      const clips = data.clips || [];
+      renderCueButtons(clips);
+
+      if ('caches' in window && clips.length) {
+        const cache = await caches.open('mojo-audio-v1');
+        await cache.addAll(clips.map((c) => c.url));
+      }
+    }
+
+    async function autoDownloadPack(manifestUrl) {
+      cacheStatus.textContent = 'Downloading low-bandwidth face & voice pack...';
+      const res = await fetch(`${manifestUrl}?t=${Date.now()}`);
+      const data = await res.json();
+      if ('caches' in window && Array.isArray(data.assets)) {
+        const cache = await caches.open('mojo-avatar-v1');
+        await cache.addAll(data.assets);
+      }
+      await refreshClipsAndCache();
+      cacheStatus.textContent = `Ready: ${data.assets.length} face frames cached locally.`;
+      log('Face & voice pack cached on device.');
+      setFace('neutral.jpg');
+    }
+
+    function playRecordedVoice(url) {
+      if (!url) return;
+      const audio = new Audio(url);
+      const fallbackStop = startMouthCycle(15000);
+      const finish = () => {
+        clearTimeout(fallbackStop);
+        stopMouthCycle();
+      };
+      audio.onended = finish;
+      audio.onerror = finish;
+      audio.play().catch(finish);
+    }
+
+    async function speakWithMouth(text) {
+      const clean = text.trim();
+      if (!clean) return;
+      const approxMs = Math.min(12000, Math.max(1500, clean.length * 80));
+
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean })
+        });
+        const contentType = res.headers.get('content-type') || '';
+
+        if (res.ok && contentType.startsWith('audio/')) {
+          const blob = await res.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          const audio = new Audio(blobUrl);
+          const fallbackStop = startMouthCycle(approxMs);
+          const finish = () => {
+            clearTimeout(fallbackStop);
+            stopMouthCycle();
+            URL.revokeObjectURL(blobUrl);
+          };
+          audio.onended = finish;
+          audio.onerror = finish;
+          await audio.play();
+          return;
+        }
+      } catch {
+        // Fallback below on weak connection
+      }
+
+      const fallbackStop = startMouthCycle(approxMs);
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(clean);
+        const finish = () => {
+          clearTimeout(fallbackStop);
+          stopMouthCycle();
+        };
+        utter.onend = finish;
+        utter.onerror = finish;
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    recBtn.onclick = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      audioChunks = [];
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunks.push(e.data);
+      };
+      mediaRecorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const rawLabel = (clipNameInput.value || `cue-${Date.now()}`).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+        const blob = new Blob(audioChunks, { type: 'audio/webm' });
+        const formData = new FormData();
+        formData.append('clip', blob, `${rawLabel}.webm`);
+        const res = await fetch('/api/audio/upload', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.ok) {
+          clipNameInput.value = '';
+          renderCueButtons(data.clips);
+          log(`Saved pitch cue: ${data.file}`);
+        }
+      };
+      mediaRecorder.start();
+      recBtn.disabled = true;
+      stopRecBtn.disabled = false;
+      log('Recording pitch cue...');
+    };
+
+    stopRecBtn.onclick = () => {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      recBtn.disabled = false;
+      stopRecBtn.disabled = true;
+    };
+
+    ws.onopen = async () => {
+      statusEl.textContent = isHost ? 'HOST MODE' : 'GUEST (Waiting for Host)';
+      if (isHost) {
+        ws.send(JSON.stringify({ type: 'register-host' }));
+        cacheStatus.textContent = 'Host ready. Admit guests on the right.';
+        await refreshClipsAndCache();
+      }
+    };
+
+    ws.onmessage = async (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'waiting-list' && isHost) {
+        if (!msg.waiting.length) {
+          waitingListEl.textContent = 'No guests waiting yet.';
+          return;
+        }
+        waitingListEl.innerHTML = '';
+        msg.waiting.forEach((guestId) => {
+          const btn = document.createElement('button');
+          btn.textContent = `Admit Guest #${guestId}`;
+          btn.onclick = () => {
+            ws.send(JSON.stringify({ type: 'admit', targetId: guestId }));
+          };
+          waitingListEl.appendChild(btn);
+        });
+      }
+
+      if (msg.type === 'admitted') {
+        statusEl.textContent = 'LIVE IN ROOM';
+        await autoDownloadPack(msg.manifestUrl);
+      }
+
+      if (msg.type === 'speak-text') {
+        log(`Live Q&A: "${msg.text}"`);
+        speakWithMouth(msg.text);
+      }
+
+      if (msg.type === 'play-audio' && msg.url) {
+        log(`Playing cue: ${msg.name || 'voice clip'}`);
+        playRecordedVoice(msg.url);
+      }
+    };
+
+    document.getElementById('startCamBtn').onclick = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      camVideo.srcObject = stream;
+      capturePrompt.textContent = 'Camera ready. Click "Auto-Capture 7 Poses".';
+    };
+
+    document.getElementById('autoCaptureBtn').onclick = async () => {
+      if (!camVideo.srcObject) {
+        capturePrompt.textContent = 'Start your camera first!';
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = camVideo.videoWidth || 640;
+      canvas.height = camVideo.videoHeight || 480;
+      const ctx = canvas.getContext('2d');
+
+      for (const pose of POSES) {
+        capturePrompt.textContent = `Pose now: ${pose.label} (snapping in 2s...)`;
+        await new Promise((r) => setTimeout(r, 2000));
+        ctx.drawImage(camVideo, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
+        const formData = new FormData();
+        formData.append('frame', blob, pose.file);
+        await fetch('/api/avatar/upload', { method: 'POST', body: formData });
+        log(`Saved ${pose.file}`);
+      }
+      capturePrompt.textContent = 'All 7 face poses captured and saved!';
+    };
+
+    document.getElementById('sayBtn').onclick = () => {
+      const input = document.getElementById('sayInput');
+      const text = input.value.trim();
+      if (!text) return;
+      ws.send(JSON.stringify({ type: 'speak-text', text }));
+      speakWithMouth(text);
+      input.value = '';
+    };
+  </script>
+</body>
+</html>
