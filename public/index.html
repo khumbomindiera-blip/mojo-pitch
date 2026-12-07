@@ -55,6 +55,25 @@
       border-radius: 10px;
       background: #020617;
     }
+    img.empty-stage {
+      display: none;
+    }
+    .stage-placeholder {
+      height: 200px;
+      border-radius: 10px;
+      background: #020617;
+      border: 1px dashed #334155;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 16px;
+      color: #94a3b8;
+      font-size: 0.9rem;
+    }
+    .stage-placeholder.hidden {
+      display: none;
+    }
     button {
       background: #2563eb;
       color: #fff;
@@ -154,8 +173,11 @@
 
   <div class="grid">
     <div class="card">
-      <h3>Live Stage (Pre-Cached Face)</h3>
-      <img id="faceStage" src="/avatar/neutral.jpg" alt="Presenter face" />
+      <h3>Live Stage (Your Face Poses)</h3>
+      <div id="stagePlaceholder" class="stage-placeholder">
+        Blank stage. Capture your face poses in Host Studio to display your presenter face.
+      </div>
+      <img id="faceStage" class="empty-stage" alt="Presenter face" />
       <div id="cacheStatus" style="margin-top:8px; font-size:13px; color:#cbd5e1;">
         Select Host or Join to enter the room.
       </div>
@@ -182,9 +204,10 @@
       <div style="margin-top:6px;">
         <button id="startCamBtn" type="button">Start Camera</button>
         <button id="autoCaptureBtn" type="button">Auto-Capture 7 Poses</button>
+        <button id="clearFaceBtn" type="button" class="secondary">Clear Face</button>
       </div>
       <div id="capturePrompt" style="margin-top:6px; font-size:13px; color:#93c5fd;">
-        Capture 7 poses once; guests auto-cache them on entry.
+        Stage starts blank for every new user. Capture 7 poses to set your own face.
       </div>
     </div>
 
@@ -196,6 +219,7 @@
   </div>
 
   <script>
+    const STORAGE_KEY = 'mojo_user_face_poses_v1';
     const params = new URLSearchParams(location.search);
     const initialRole = params.get('role') === 'host' ? 'host' : null;
     let role = initialRole;
@@ -217,6 +241,7 @@
     const waitingListEl = document.getElementById('waitingList');
     const cueListEl = document.getElementById('cueList');
     const faceStage = document.getElementById('faceStage');
+    const stagePlaceholder = document.getElementById('stagePlaceholder');
     const camVideo = document.getElementById('cam');
 
     const recBtn = document.getElementById('recBtn');
@@ -226,18 +251,47 @@
     let mediaRecorder = null;
     let audioChunks = [];
     let activeCycleTimer = null;
+    let userPoses = loadSavedPoses();
 
     const POSES = [
-      { file: 'neutral.jpg', label: 'Calm face (mouth closed)' },
-      { file: 'closed.jpg', label: 'Lips pressed (M / B / P)' },
-      { file: 'vowel-a.jpg', label: 'Say "AH" (A)' },
-      { file: 'vowel-e.jpg', label: 'Say "EH" (E)' },
-      { file: 'vowel-i.jpg', label: 'Say "EE" (I)' },
-      { file: 'vowel-o.jpg', label: 'Say "OH" (O)' },
-      { file: 'vowel-u.jpg', label: 'Say "OO" (U)' }
+      { key: 'neutral.jpg', label: 'Calm face (mouth closed)' },
+      { key: 'closed.jpg', label: 'Lips pressed (M / B / P)' },
+      { key: 'vowel-a.jpg', label: 'Say "AH" (A)' },
+      { key: 'vowel-e.jpg', label: 'Say "EH" (E)' },
+      { key: 'vowel-i.jpg', label: 'Say "EE" (I)' },
+      { key: 'vowel-o.jpg', label: 'Say "OH" (O)' },
+      { key: 'vowel-u.jpg', label: 'Say "OO" (U)' }
     ];
 
-    const MOUTH_FRAMES = ['closed.jpg', 'vowel-a.jpg', 'vowel-e.jpg', 'vowel-i.jpg', 'vowel-o.jpg', 'vowel-u.jpg'];
+    const MOUTH_KEYS = ['closed.jpg', 'vowel-a.jpg', 'vowel-e.jpg', 'vowel-i.jpg', 'vowel-o.jpg', 'vowel-u.jpg'];
+
+    function loadSavedPoses() {
+      try {
+        const raw = sessionStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function savePosesToSession() {
+      try {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(userPoses));
+      } catch {
+        // Ignore storage quota issues; in-memory userPoses still works for the session
+      }
+    }
+
+    function getRestPoseSrc() {
+      return userPoses['neutral.jpg'] || Object.values(userPoses)[0] || '';
+    }
+
+    function getMouthFramesSrc() {
+      const available = MOUTH_KEYS.map((k) => userPoses[k]).filter(Boolean);
+      if (available.length) return available;
+      const rest = getRestPoseSrc();
+      return rest ? [rest] : [];
+    }
 
     function log(text) {
       const div = document.createElement('div');
@@ -245,8 +299,17 @@
       logBox.prepend(div);
     }
 
-    function setFace(file) {
-      faceStage.src = `/avatar/${file}`;
+    function setFaceByKey(key) {
+      const src = userPoses[key] || getRestPoseSrc();
+      if (!src) {
+        faceStage.removeAttribute('src');
+        faceStage.classList.add('empty-stage');
+        stagePlaceholder.classList.remove('hidden');
+        return;
+      }
+      faceStage.src = src;
+      faceStage.classList.remove('empty-stage');
+      stagePlaceholder.classList.add('hidden');
     }
 
     function stopMouthCycle() {
@@ -254,19 +317,34 @@
         clearInterval(activeCycleTimer);
         activeCycleTimer = null;
       }
-      setFace('neutral.jpg');
+      setFaceByKey('neutral.jpg');
     }
 
     function startMouthCycle(durationMs = 4000) {
       stopMouthCycle();
+      const frames = getMouthFramesSrc();
+      if (!frames.length) return null;
+
       let idx = 0;
-      setFace(MOUTH_FRAMES[0]);
+      faceStage.src = frames[0];
+      faceStage.classList.remove('empty-stage');
+      stagePlaceholder.classList.add('hidden');
+
       activeCycleTimer = setInterval(() => {
-        idx = (idx + 1) % MOUTH_FRAMES.length;
-        setFace(MOUTH_FRAMES[idx]);
+        idx = (idx + 1) % frames.length;
+        faceStage.src = frames[idx];
       }, 150);
 
       return setTimeout(stopMouthCycle, durationMs);
+    }
+
+    function blobToDataUrl(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
     }
 
     function renderCueButtons(clips) {
@@ -300,17 +378,14 @@
     }
 
     async function autoDownloadPack(manifestUrl) {
-      cacheStatus.textContent = 'Downloading low-bandwidth face & voice pack...';
-      const res = await fetch(`${manifestUrl}?t=${Date.now()}`);
-      const data = await res.json();
-      if ('caches' in window && Array.isArray(data.assets)) {
-        const cache = await caches.open('mojo-avatar-v1');
-        await cache.addAll(data.assets);
-      }
+      cacheStatus.textContent = 'Syncing room audio cues...';
       await refreshClipsAndCache();
-      cacheStatus.textContent = `Ready: ${data.assets.length} face frames cached locally.`;
-      log('Face & voice pack cached on device.');
-      setFace('neutral.jpg');
+      const poseCount = Object.keys(userPoses).length;
+      cacheStatus.textContent = poseCount
+        ? `Ready: ${poseCount} of your face poses loaded on stage.`
+        : 'Ready: Stage blank until face poses are captured.';
+      log('Room audio cues synced.');
+      setFaceByKey('neutral.jpg');
     }
 
     function playRecordedVoice(url) {
@@ -318,7 +393,7 @@
       const audio = new Audio(url);
       const fallbackStop = startMouthCycle(15000);
       const finish = () => {
-        clearTimeout(fallbackStop);
+        if (fallbackStop) clearTimeout(fallbackStop);
         stopMouthCycle();
       };
       audio.onended = finish;
@@ -345,7 +420,7 @@
           const audio = new Audio(blobUrl);
           const fallbackStop = startMouthCycle(approxMs);
           const finish = () => {
-            clearTimeout(fallbackStop);
+            if (fallbackStop) clearTimeout(fallbackStop);
             stopMouthCycle();
             URL.revokeObjectURL(blobUrl);
           };
@@ -363,7 +438,7 @@
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(clean);
         const finish = () => {
-          clearTimeout(fallbackStop);
+          if (fallbackStop) clearTimeout(fallbackStop);
           stopMouthCycle();
         };
         utter.onend = finish;
@@ -381,7 +456,9 @@
       const name = displayNameInput.value.trim();
       if (role === 'host') {
         statusEl.textContent = 'HOST MODE';
-        cacheStatus.textContent = 'Host ready. Admit guests on the right.';
+        cacheStatus.textContent = Object.keys(userPoses).length
+          ? `${Object.keys(userPoses).length} face poses active on your stage.`
+          : 'Host ready. Capture face poses or admit guests.';
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'register-host', name }));
         }
@@ -393,6 +470,7 @@
           ws.send(JSON.stringify({ type: 'join-guest', name }));
         }
       }
+      setFaceByKey('neutral.jpg');
     }
 
     hostEntryBtn.onclick = () => applyRole('host');
@@ -405,8 +483,11 @@
       lobbyModal.classList.add('hidden');
       document.body.classList.add('is-host');
       statusEl.textContent = 'HOST MODE';
-      cacheStatus.textContent = 'Host ready. Admit guests on the right.';
+      cacheStatus.textContent = Object.keys(userPoses).length
+        ? `${Object.keys(userPoses).length} face poses active on your stage.`
+        : 'Host ready. Capture face poses or admit guests.';
     }
+    setFaceByKey('neutral.jpg');
 
     recBtn.onclick = async () => {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -418,113 +499,4 @@
       mediaRecorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         const rawLabel = (clipNameInput.value || `cue-${Date.now()}`).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-        const blob = new Blob(audioChunks, { type: 'audio/webm' });
-        const formData = new FormData();
-        formData.append('clip', blob, `${rawLabel}.webm`);
-        const res = await fetch('/api/audio/upload', { method: 'POST', body: formData });
-        const data = await res.json();
-        if (data.ok) {
-          clipNameInput.value = '';
-          renderCueButtons(data.clips);
-          log(`Saved pitch cue: ${data.file}`);
-        }
-      };
-      mediaRecorder.start();
-      recBtn.disabled = true;
-      stopRecBtn.disabled = false;
-      log('Recording pitch cue...');
-    };
-
-    stopRecBtn.onclick = () => {
-      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-        mediaRecorder.stop();
-      }
-      recBtn.disabled = false;
-      stopRecBtn.disabled = true;
-    };
-
-    ws.onopen = async () => {
-      if (role === 'host') {
-        statusEl.textContent = 'HOST MODE';
-        ws.send(JSON.stringify({ type: 'register-host', name: displayNameInput.value.trim() }));
-        await refreshClipsAndCache();
-      } else if (hasEntered && role === 'guest') {
-        statusEl.textContent = 'GUEST (Waiting for Host)';
-        ws.send(JSON.stringify({ type: 'join-guest', name: displayNameInput.value.trim() }));
-      }
-    };
-
-    ws.onmessage = async (event) => {
-      const msg = JSON.parse(event.data);
-      if (msg.type === 'waiting-list' && role === 'host') {
-        if (!msg.waiting.length) {
-          waitingListEl.textContent = 'No guests waiting yet.';
-          return;
-        }
-        waitingListEl.innerHTML = '';
-        msg.waiting.forEach((guestId) => {
-          const btn = document.createElement('button');
-          btn.textContent = `Admit Guest #${guestId}`;
-          btn.onclick = () => {
-            ws.send(JSON.stringify({ type: 'admit', targetId: guestId }));
-          };
-          waitingListEl.appendChild(btn);
-        });
-      }
-
-      if (msg.type === 'admitted') {
-        statusEl.textContent = 'LIVE IN ROOM';
-        await autoDownloadPack(msg.manifestUrl);
-      }
-
-      if (msg.type === 'speak-text') {
-        log(`Live Q&A: "${msg.text}"`);
-        speakWithMouth(msg.text);
-      }
-
-      if (msg.type === 'play-audio' && msg.url) {
-        log(`Playing cue: ${msg.name || 'voice clip'}`);
-        playRecordedVoice(msg.url);
-      }
-    };
-
-    document.getElementById('startCamBtn').onclick = async () => {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      camVideo.srcObject = stream;
-      capturePrompt.textContent = 'Camera ready. Click "Auto-Capture 7 Poses".';
-    };
-
-    document.getElementById('autoCaptureBtn').onclick = async () => {
-      if (!camVideo.srcObject) {
-        capturePrompt.textContent = 'Start your camera first!';
-        return;
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = camVideo.videoWidth || 640;
-      canvas.height = camVideo.videoHeight || 480;
-      const ctx = canvas.getContext('2d');
-
-      for (const pose of POSES) {
-        capturePrompt.textContent = `Pose now: ${pose.label} (snapping in 2s...)`;
-        await new Promise((r) => setTimeout(r, 2000));
-        ctx.drawImage(camVideo, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
-        const formData = new FormData();
-        formData.append('frame', blob, pose.file);
-        await fetch('/api/avatar/upload', { method: 'POST', body: formData });
-        log(`Saved ${pose.file}`);
-      }
-      capturePrompt.textContent = 'All 7 face poses captured and saved!';
-    };
-
-    document.getElementById('sayBtn').onclick = () => {
-      const input = document.getElementById('sayInput');
-      const text = input.value.trim();
-      if (!text) return;
-      ws.send(JSON.stringify({ type: 'speak-text', text }));
-      speakWithMouth(text);
-      input.value = '';
-    };
-  </script>
-</body>
-</html>
+        const blob = new Blob(audioChunks, { type:
