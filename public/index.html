@@ -278,7 +278,7 @@
       try {
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(userPoses));
       } catch {
-        // Ignore storage quota issues; in-memory userPoses still works for the session
+        // Ignore storage quota issues
       }
     }
 
@@ -297,6 +297,21 @@
       const div = document.createElement('div');
       div.textContent = text;
       logBox.prepend(div);
+    }
+
+    function sendSocketMessage(payload) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    }
+
+    function syncRoleWithServer() {
+      const name = displayNameInput.value.trim();
+      if (role === 'host') {
+        sendSocketMessage({ type: 'register-host', name });
+      } else if (hasEntered && role === 'guest') {
+        sendSocketMessage({ type: 'join-guest', name });
+      }
     }
 
     function setFaceByKey(key) {
@@ -358,7 +373,7 @@
         btn.className = 'cue';
         btn.textContent = `▶ ${clip.name}`;
         btn.onclick = () => {
-          ws.send(JSON.stringify({ type: 'play-audio', url: clip.url, name: clip.name }));
+          sendSocketMessage({ type: 'play-audio', url: clip.url, name: clip.name });
           playRecordedVoice(clip.url);
         };
         cueListEl.appendChild(btn);
@@ -366,18 +381,23 @@
     }
 
     async function refreshClipsAndCache() {
-      const res = await fetch('/api/audio/list');
-      const data = await res.json();
-      const clips = data.clips || [];
-      renderCueButtons(clips);
+      try {
+        const res = await fetch('/api/audio/list');
+        if (!res.ok) return;
+        const data = await res.json();
+        const clips = data.clips || [];
+        renderCueButtons(clips);
 
-      if ('caches' in window && clips.length) {
-        const cache = await caches.open('mojo-audio-v1');
-        await cache.addAll(clips.map((c) => c.url));
+        if ('caches' in window && clips.length) {
+          const cache = await caches.open('mojo-audio-v1');
+          await cache.addAll(clips.map((c) => c.url));
+        }
+      } catch {
+        // Ignore offline/cache errors so UI never stalls
       }
     }
 
-    async function autoDownloadPack(manifestUrl) {
+    async function autoDownloadPack() {
       cacheStatus.textContent = 'Syncing room audio cues...';
       await refreshClipsAndCache();
       const poseCount = Object.keys(userPoses).length;
@@ -447,28 +467,23 @@
       }
     }
 
-    async function applyRole(nextRole) {
+    function applyRole(nextRole) {
       role = nextRole === 'host' ? 'host' : 'guest';
       hasEntered = true;
       lobbyModal.classList.add('hidden');
       document.body.classList.toggle('is-host', role === 'host');
 
-      const name = displayNameInput.value.trim();
       if (role === 'host') {
         statusEl.textContent = 'HOST MODE';
         cacheStatus.textContent = Object.keys(userPoses).length
           ? `${Object.keys(userPoses).length} face poses active on your stage.`
           : 'Host ready. Capture face poses or admit guests.';
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'register-host', name }));
-        }
-        await refreshClipsAndCache();
+        syncRoleWithServer();
+        refreshClipsAndCache();
       } else {
         statusEl.textContent = 'GUEST (Waiting for Host)';
         cacheStatus.textContent = 'Waiting for room admission...';
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'join-guest', name }));
-        }
+        syncRoleWithServer();
       }
       setFaceByKey('neutral.jpg');
     }
@@ -499,4 +514,129 @@
       mediaRecorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         const rawLabel = (clipNameInput.value || `cue-${Date.now()}`).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-        const blob = new Blob(audioChunks, { type:
+        const blob = new Blob(audioChunks, { type: 'audio/webm' });
+        const formData = new FormData();
+        formData.append('clip', blob, `${rawLabel}.webm`);
+        const res = await fetch('/api/audio/upload', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.ok) {
+          clipNameInput.value = '';
+          renderCueButtons(data.clips);
+          log(`Saved pitch cue: ${data.file}`);
+        }
+      };
+      mediaRecorder.start();
+      recBtn.disabled = true;
+      stopRecBtn.disabled = false;
+      log('Recording pitch cue...');
+    };
+
+    stopRecBtn.onclick = () => {
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      recBtn.disabled = false;
+      stopRecBtn.disabled = true;
+    };
+
+    ws.onopen = () => {
+      syncRoleWithServer();
+      if (role === 'host') {
+        statusEl.textContent = 'HOST MODE';
+        refreshClipsAndCache();
+      } else if (hasEntered && role === 'guest') {
+        statusEl.textContent = 'GUEST (Waiting for Host)';
+      }
+    };
+
+    ws.onmessage = async (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'waiting-list' && role === 'host') {
+        if (!msg.waiting.length) {
+          waitingListEl.textContent = 'No guests waiting yet.';
+          return;
+        }
+        waitingListEl.innerHTML = '';
+        msg.waiting.forEach((guestId) => {
+          const btn = document.createElement('button');
+          btn.textContent = `Admit Guest #${guestId}`;
+          btn.onclick = () => {
+            sendSocketMessage({ type: 'admit', targetId: guestId });
+          };
+          waitingListEl.appendChild(btn);
+        });
+      }
+
+      if (msg.type === 'admitted') {
+        statusEl.textContent = 'LIVE IN ROOM';
+        await autoDownloadPack(msg.manifestUrl);
+      }
+
+      if (msg.type === 'speak-text') {
+        log(`Live Q&A: "${msg.text}"`);
+        speakWithMouth(msg.text);
+      }
+
+      if (msg.type === 'play-audio' && msg.url) {
+        log(`Playing cue: ${msg.name || 'voice clip'}`);
+        playRecordedVoice(msg.url);
+      }
+    };
+
+    document.getElementById('startCamBtn').onclick = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      camVideo.srcObject = stream;
+      capturePrompt.textContent = 'Camera ready. Click "Auto-Capture 7 Poses".';
+    };
+
+    document.getElementById('autoCaptureBtn').onclick = async () => {
+      if (!camVideo.srcObject) {
+        capturePrompt.textContent = 'Start your camera first!';
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = camVideo.videoWidth || 640;
+      canvas.height = camVideo.videoHeight || 480;
+      const ctx = canvas.getContext('2d');
+
+      for (const pose of POSES) {
+        capturePrompt.textContent = `Pose now: ${pose.label} (snapping in 2s...)`;
+        await new Promise((r) => setTimeout(r, 2000));
+        ctx.drawImage(camVideo, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+        const dataUrl = await blobToDataUrl(blob);
+        userPoses[pose.key] = dataUrl;
+        savePosesToSession();
+        setFaceByKey(pose.key);
+        log(`Captured ${pose.key} for your stage`);
+      }
+
+      cacheStatus.textContent = `Ready: ${Object.keys(userPoses).length} of your face poses active.`;
+      capturePrompt.textContent = 'All 7 face poses captured for your session!';
+    };
+
+    document.getElementById('clearFaceBtn').onclick = () => {
+      stopMouthCycle();
+      userPoses = {};
+      try {
+        sessionStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      setFaceByKey('neutral.jpg');
+      cacheStatus.textContent = 'Stage cleared (blank).';
+      capturePrompt.textContent = 'Cleared your captured poses. Stage is blank.';
+      log('Cleared face poses from stage.');
+    };
+
+    document.getElementById('sayBtn').onclick = () => {
+      const input = document.getElementById('sayInput');
+      const text = input.value.trim();
+      if (!text) return;
+      sendSocketMessage({ type: 'speak-text', text });
+      speakWithMouth(text);
+      input.value = '';
+    };
+  </script>
+</body>
+</html>
