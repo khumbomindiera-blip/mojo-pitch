@@ -136,12 +136,13 @@
       gap: 14px;
     }
     #avatarCanvas {
-      width: 96px;
-      height: 96px;
+      width: 108px;
+      height: 108px;
       border-radius: 14px;
       background: #0f172a;
       border: 1px solid var(--border);
       flex-shrink: 0;
+      object-fit: cover;
     }
     .cue-list {
       display: flex;
@@ -284,6 +285,7 @@
 
       <div class="row">
         <button id="enableCamBtn" type="button">Enable Camera & Mic</button>
+        <button id="captureCuesBtn" class="secondary" type="button">Capture 7 Face Cues</button>
         <button id="toggleMuteBtn" class="secondary" type="button">Mute</button>
         <button id="toggleVideoBtn" class="secondary" type="button">Stop Video</button>
         <button id="shareScreenBtn" class="secondary" type="button">Share Screen</button>
@@ -296,11 +298,11 @@
         <canvas id="avatarCanvas" width="160" height="160"></canvas>
         <div style="flex: 1;">
           <div class="row" style="justify-content: space-between;">
-            <strong id="avatarSpeakerName">Default Avatar Ready</strong>
-            <span id="avatarStateBadge" class="badge">Pose: neutral · Viseme: REST</span>
+            <strong id="avatarSpeakerName">Real-Face Cue Stage</strong>
+            <span id="avatarStateBadge" class="badge">Cue: REST · 0/7 Captured</span>
           </div>
           <div id="avatarCueText" class="muted" style="margin-top: 4px;">
-            Cue poses, gestures, and lip-sync animate automatically during speech or cues.
+            Auto-captures 7 real camera face cues (mm, pause/rest, a, e, i, o, u) and syncs them to drive speech & low-bandwidth video.
           </div>
         </div>
       </div>
@@ -337,7 +339,17 @@
       ]
     };
 
-    const AUTO_POSES = ['neutral', 'emphatic', 'pointing', 'presenting', 'listening'];
+    // 7 real-face cue sequence: mm (closed mouth), rest (pause), a, e, i, o, u
+    const CUE_SEQUENCE = ['mm', 'rest', 'a', 'e', 'i', 'o', 'u'];
+    const CUE_PROMPTS = {
+      mm: 'Say "mm" (lips pressed/closed)',
+      rest: 'Pause with relaxed neutral face',
+      a: 'Say "ah" (open jaw)',
+      e: 'Say "eh" (wide mouth)',
+      i: 'Say "ee" (smile/narrow)',
+      o: 'Say "oh" (rounded)',
+      u: 'Say "oo" (pursed)'
+    };
 
     let ws = null;
     let clientId = null;
@@ -351,18 +363,22 @@
     let micMuted = false;
     let camDisabled = false;
     let avatarMode = false;
+    let isCapturingCues = false;
 
     const peers = new Map();
     const remoteScreenStreams = new Map();
     const remoteCameraStreams = new Map();
     const pendingRemoteStreams = new Map();
+    const peerFaceCues = new Map(); // peerId -> { name, poses: { mm, rest, a, e, i, o, u } }
 
     const avatarState = {
-      pose: 'neutral',
-      vowel: 'rest',
+      cueKey: 'rest',
+      speakerName: 'Real-Face Cue Stage',
       speakingTimer: null,
-      poseIndex: 0
+      myPoses: {},
+      poseImages: {}
     };
+
     const savedCues = [];
     let cueRecorder = null;
     let cueChunks = [];
@@ -376,21 +392,33 @@
       logBox.scrollTop = logBox.scrollHeight;
     }
 
-    function inferCuePose(text = '', isSpeaking = false) {
-      const lower = String(text).toLowerCase();
-      if (localScreenStream || Array.from(remoteScreenStreams.keys()).length > 0) {
-        return 'presenting';
+    function unlockAllRemoteAudio() {
+      document.querySelectorAll('audio[id^="peer-audio-"]').forEach((el) => {
+        el.muted = false;
+        el.play().catch(() => {});
+      });
+    }
+    document.addEventListener('click', unlockAllRemoteAudio, { passive: true });
+
+    function loadPoseImage(key, dataUrl) {
+      if (!dataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        avatarState.poseImages[key] = img;
+        renderAvatar();
+      };
+      img.src = dataUrl;
+    }
+
+    function getActivePoseMap() {
+      // If a remote peer is actively speaking/cued and we have their captured real-face poses, use them; otherwise use ours
+      if (avatarState.activeRemoteId && peerFaceCues.has(String(avatarState.activeRemoteId))) {
+        const remote = peerFaceCues.get(String(avatarState.activeRemoteId));
+        if (remote && remote.poses && Object.keys(remote.poses).length > 0) {
+          return remote.poses;
+        }
       }
-      if (/\?|why|how|what|question|q&a/.test(lower)) {
-        return 'listening';
-      }
-      if (/look|here|see|demo|screen|slide|chart|data/.test(lower)) {
-        return 'pointing';
-      }
-      if (/!|impact|growth|scale|solve|mission|win|future/.test(lower) || isSpeaking) {
-        return 'emphatic';
-      }
-      return 'neutral';
+      return avatarState.myPoses;
     }
 
     function renderAvatar() {
@@ -401,123 +429,142 @@
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
-      const isSpeaking = avatarState.vowel !== 'rest';
-      const grad = ctx.createLinearGradient(0, 0, w, h);
-      if (avatarState.pose === 'presenting') {
-        grad.addColorStop(0, '#0369a1');
-        grad.addColorStop(1, '#1d4ed8');
-      } else if (avatarState.pose === 'listening') {
-        grad.addColorStop(0, '#4338ca');
-        grad.addColorStop(1, '#0f172a');
-      } else {
-        grad.addColorStop(0, isSpeaking ? '#0284c7' : '#1e293b');
-        grad.addColorStop(1, isSpeaking ? '#16a34a' : '#0f172a');
-      }
-      ctx.fillStyle = grad;
+      const poses = getActivePoseMap();
+      const key = poses[avatarState.cueKey]
+        ? avatarState.cueKey
+        : poses.rest
+          ? 'rest'
+          : Object.keys(poses)[0] || null;
+
+      ctx.fillStyle = '#0b1220';
       ctx.fillRect(0, 0, w, h);
 
-      const bob = isSpeaking ? -3 : avatarState.pose === 'emphatic' ? -2 : 0;
-      const tilt = avatarState.pose === 'listening' ? -0.07 : avatarState.pose === 'pointing' ? 0.05 : 0;
-
-      ctx.save();
-      ctx.translate(w / 2, h / 2 + bob);
-      ctx.rotate(tilt);
-
-      // Shoulders / cue gesture indicator
-      ctx.fillStyle = '#38bdf8';
-      if (avatarState.pose === 'pointing' || avatarState.pose === 'presenting') {
-        ctx.beginPath();
-        ctx.roundRect(22, 26, 44, 12, 6);
-        ctx.fill();
-      } else if (avatarState.pose === 'emphatic') {
-        ctx.beginPath();
-        ctx.roundRect(-56, 20, 26, 12, 6);
-        ctx.roundRect(30, 20, 26, 12, 6);
-        ctx.fill();
+      const localImg = avatarState.poseImages[key] || avatarState.poseImages.rest || avatarState.poseImages.mm;
+      if (localImg && (!avatarState.activeRemoteId || !peerFaceCues.has(String(avatarState.activeRemoteId)))) {
+        ctx.drawImage(localImg, 0, 0, w, h);
+      } else if (avatarState.activeRemoteId && peerFaceCues.has(String(avatarState.activeRemoteId))) {
+        const remote = peerFaceCues.get(String(avatarState.activeRemoteId));
+        const dataUrl = remote.poses[key] || remote.poses.rest || remote.poses.mm;
+        if (dataUrl) {
+          if (!avatarState.remoteImgCache) avatarState.remoteImgCache = new Map();
+          let rImg = avatarState.remoteImgCache.get(dataUrl);
+          if (!rImg) {
+            rImg = new Image();
+            rImg.onload = () => renderAvatar();
+            rImg.src = dataUrl;
+            avatarState.remoteImgCache.set(dataUrl, rImg);
+          }
+          if (rImg.complete && rImg.naturalWidth > 0) {
+            ctx.drawImage(rImg, 0, 0, w, h);
+          }
+        }
+      } else {
+        // Real camera live frame fallback when available before 7-cue snapshot is taken
+        const localVid = document.getElementById('localVideo');
+        if (localVid && localVid.readyState >= 2) {
+          ctx.drawImage(localVid, 0, 0, w, h);
+        } else {
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '12px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Enable Cam &', w / 2, h / 2 - 6);
+          ctx.fillText('Capture 7 Cues', w / 2, h / 2 + 12);
+        }
       }
 
-      // Head
-      ctx.fillStyle = '#f1c27d';
-      ctx.beginPath();
-      ctx.arc(0, -4, 46, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Eyes / eyebrows driven by cue pose
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.arc(-16, -12, 4.5, 0, Math.PI * 2);
-      ctx.arc(16, -12, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2.5;
-      if (avatarState.pose === 'emphatic' || avatarState.pose === 'pointing') {
-        ctx.beginPath();
-        ctx.moveTo(-23, -21);
-        ctx.lineTo(-9, -25);
-        ctx.moveTo(9, -25);
-        ctx.lineTo(23, -21);
-        ctx.stroke();
-      }
-
-      // Mouth / viseme
-      const my = 16;
-      ctx.fillStyle = '#7f1d1d';
-      ctx.beginPath();
-      switch (avatarState.vowel) {
-        case 'a':
-          ctx.ellipse(0, my, 13, 11, 0, 0, Math.PI * 2);
-          ctx.fill();
-          break;
-        case 'e':
-          ctx.ellipse(0, my, 15, 6.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          break;
-        case 'i':
-          ctx.ellipse(0, my, 12, 4.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          break;
-        case 'o':
-          ctx.ellipse(0, my, 9.5, 10.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          break;
-        case 'u':
-          ctx.ellipse(0, my, 7, 7.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          break;
-        default:
-          ctx.moveTo(-11, my);
-          ctx.lineTo(11, my);
-          ctx.stroke();
-          break;
-      }
-
-      ctx.restore();
-
+      const capturedCount = Object.keys(avatarState.myPoses).length;
       const badge = document.getElementById('avatarStateBadge');
       if (badge) {
-        badge.textContent = `Pose: ${avatarState.pose} · Viseme: ${avatarState.vowel.toUpperCase()}`;
+        badge.textContent = `Cue: ${String(avatarState.cueKey || 'rest').toUpperCase()} · ${capturedCount}/7 Cues`;
+      }
+      const speakerEl = document.getElementById('avatarSpeakerName');
+      if (speakerEl) {
+        speakerEl.textContent = avatarState.speakerName || myName;
       }
     }
 
-    function triggerAutomaticCuePose(cueText = '', durationMs = 2200) {
-      avatarState.pose = inferCuePose(cueText, true);
-      renderAvatar();
-      setTimeout(() => {
-        if (!avatarState.speakingTimer) {
-          avatarState.pose = inferCuePose('', false);
-          renderAvatar();
-        }
-      }, durationMs);
+    function snapCurrentCameraFrame() {
+      const video = document.getElementById('localVideo');
+      if (!video || video.readyState < 2) return null;
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = 240;
+      snapCanvas.height = 240;
+      const sctx = snapCanvas.getContext('2d');
+      const vw = video.videoWidth || 240;
+      const vh = video.videoHeight || 240;
+      const size = Math.min(vw, vh);
+      const sx = (vw - size) / 2;
+      const sy = (vh - size) / 2;
+      sctx.drawImage(video, sx, sy, size, size, 0, 0, 240, 240);
+      return snapCanvas.toDataURL('image/jpeg', 0.72);
     }
 
-    function driveAutoLipSyncFromText(text, durationMs = 2400) {
+    async function captureSevenFaceCues(silent = false) {
+      if (isCapturingCues) return;
+      const stream = await ensureLocalMedia();
+      if (!stream) {
+        if (!silent) log('Cannot capture 7 face cues without camera access.');
+        return;
+      }
+
+      isCapturingCues = true;
+      const btn = document.getElementById('captureCuesBtn');
+      const cueTextEl = document.getElementById('avatarCueText');
+
+      try {
+        for (let i = 0; i < CUE_SEQUENCE.length; i++) {
+          const cueKey = CUE_SEQUENCE[i];
+          avatarState.cueKey = cueKey;
+          if (cueTextEl) {
+            cueTextEl.textContent = `Capturing ${i + 1}/7 [${cueKey.toUpperCase()}]: ${CUE_PROMPTS[cueKey]}...`;
+          }
+          renderAvatar();
+          await new Promise((r) => setTimeout(r, 750));
+          const dataUrl = snapCurrentCameraFrame();
+          if (dataUrl) {
+            avatarState.myPoses[cueKey] = dataUrl;
+            loadPoseImage(cueKey, dataUrl);
+          }
+        }
+
+        const count = Object.keys(avatarState.myPoses).length;
+        avatarState.cueKey = 'rest';
+        if (cueTextEl) {
+          cueTextEl.textContent = `Captured ${count}/7 real face cues (mm, rest, a, e, i, o, u) and synced to room.`;
+        }
+        renderAvatar();
+        autoSyncPackToRoom();
+        log(`Captured ${count}/7 real face cues and synced to room.`);
+      } finally {
+        isCapturingCues = false;
+        if (btn) btn.textContent = 'Capture 7 Face Cues';
+      }
+    }
+
+    function textToCueSequence(text) {
+      const clean = String(text || '').toLowerCase();
+      const seq = [];
+      for (const ch of clean) {
+        if ('mbp'.includes(ch)) seq.push('mm');
+        else if ('a'.includes(ch)) seq.push('a');
+        else if ('e'.includes(ch)) seq.push('e');
+        else if ('i'.includes(ch)) seq.push('i');
+        else if ('o'.includes(ch)) seq.push('o');
+        else if ('u'.includes(ch)) seq.push('u');
+        else if (ch === ' ' || ch === ',' || ch === '.') seq.push('rest');
+      }
+      return seq.length ? seq : ['mm', 'a', 'e', 'o', 'i', 'u', 'rest'];
+    }
+
+    function driveAutoLipSyncFromText(text, durationMs = 2400, speakerName = myName, remoteId = null) {
       if (avatarState.speakingTimer) clearInterval(avatarState.speakingTimer);
-      const vowels = (text.toLowerCase().match(/[aeiou]/g) || ['a', 'e', 'o']);
-      const basePose = inferCuePose(text, true);
+      const seq = textToCueSequence(text);
       let idx = 0;
-      avatarState.pose = basePose;
-      const stepMs = Math.max(95, Math.min(180, Math.floor(durationMs / Math.max(vowels.length, 6))));
+      avatarState.speakerName = speakerName;
+      avatarState.activeRemoteId = remoteId;
+      const stepMs = Math.max(110, Math.min(200, Math.floor(durationMs / Math.max(seq.length, 6))));
       const started = Date.now();
 
       avatarState.speakingTimer = setInterval(() => {
@@ -525,20 +572,16 @@
           stopAutoLipSync();
           return;
         }
-        avatarState.vowel = vowels[idx % vowels.length];
-        if (idx % 5 === 0 && basePose !== 'presenting') {
-          avatarState.poseIndex = (avatarState.poseIndex + 1) % AUTO_POSES.length;
-          avatarState.pose = AUTO_POSES[avatarState.poseIndex];
-        }
+        avatarState.cueKey = seq[idx % seq.length];
         idx++;
         renderAvatar();
       }, stepMs);
       renderAvatar();
     }
 
-    function driveAutoLipSyncFromAudioElement(audioEl, cueLabel = '') {
-      const basePose = inferCuePose(cueLabel, true);
-      avatarState.pose = basePose;
+    function driveAutoLipSyncFromAudioElement(audioEl, cueLabel = '', speakerName = myName, remoteId = null) {
+      avatarState.speakerName = speakerName;
+      avatarState.activeRemoteId = remoteId;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
@@ -548,7 +591,7 @@
         src.connect(analyser);
         analyser.connect(ctx.destination);
         const data = new Uint8Array(analyser.frequencyBinCount);
-        const vowelSeq = ['a', 'e', 'o', 'i', 'u'];
+        const seq = ['mm', 'a', 'e', 'i', 'o', 'u'];
         let tick = 0;
 
         const loop = () => {
@@ -561,16 +604,12 @@
           let sum = 0;
           for (let i = 0; i < 24; i++) sum += data[i];
           const avg = sum / 24;
-          if (avg < 18) {
-            avatarState.vowel = 'rest';
-          } else if (avg > 95) {
-            avatarState.vowel = 'a';
-            avatarState.pose = 'emphatic';
+          if (avg < 14) {
+            avatarState.cueKey = 'rest';
+          } else if (avg < 35) {
+            avatarState.cueKey = 'mm';
           } else {
-            avatarState.vowel = vowelSeq[tick % vowelSeq.length];
-            if (tick % 18 === 0) {
-              avatarState.pose = basePose === 'presenting' ? 'presenting' : AUTO_POSES[tick % AUTO_POSES.length];
-            }
+            avatarState.cueKey = seq[tick % seq.length];
             tick++;
           }
           renderAvatar();
@@ -578,7 +617,7 @@
         };
         requestAnimationFrame(loop);
       } catch {
-        driveAutoLipSyncFromText(cueLabel || 'aeiou', 2500);
+        driveAutoLipSyncFromText(cueLabel || 'mm a e i o u', 2500, speakerName, remoteId);
       }
     }
 
@@ -587,17 +626,18 @@
         clearInterval(avatarState.speakingTimer);
         avatarState.speakingTimer = null;
       }
-      avatarState.pose = inferCuePose('', false);
-      avatarState.vowel = 'rest';
+      avatarState.cueKey = 'rest';
+      avatarState.activeRemoteId = null;
       renderAvatar();
     }
 
     function autoSyncPackToRoom() {
       const clips = savedCues.filter((c) => c.type === 'audio');
+      const poses = avatarState.myPoses || {};
       if (role === 'guest') {
-        sendWs({ type: 'guest-upload-pack', poses: { auto: avatarState.pose }, clips });
-      } else {
-        sendWs({ type: 'host-sync-pack', poses: { auto: avatarState.pose }, clips });
+        sendWs({ type: 'guest-upload-pack', poses, clips });
+      } else if (role === 'host') {
+        sendWs({ type: 'host-sync-pack', poses, clips });
       }
     }
 
@@ -621,7 +661,7 @@
       }
       try {
         localStream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
           audio: true
         });
         localStream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
@@ -634,6 +674,10 @@
           attachLocalTracksToPc(entry);
         }
         log('Camera and microphone enabled.');
+
+        if (Object.keys(avatarState.myPoses).length === 0) {
+          setTimeout(() => captureSevenFaceCues(true), 400);
+        }
         return localStream;
       } catch (err) {
         log(`Media access notice: ${err.message}`);
@@ -720,8 +764,7 @@
       pc.onconnectionstatechange = () => {
         log(`Peer ${entry.name} (${idStr}) state: ${pc.connectionState}`);
         if (pc.connectionState === 'connected') {
-          const aud = document.getElementById(`peer-audio-${idStr}`);
-          if (aud) aud.play().catch(() => {});
+          unlockAllRemoteAudio();
         }
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
           removePeer(idStr);
@@ -742,13 +785,14 @@
         audio.id = `peer-audio-${peerId}`;
         audio.autoplay = true;
         audio.playsInline = true;
+        audio.muted = false;
         document.body.appendChild(audio);
       }
       if (audio.srcObject !== stream) {
         audio.srcObject = stream;
       }
       audio.play().catch(() => {
-        log('Click anywhere on the page to enable remote guest audio.');
+        log('Click anywhere on the page to unmute remote audio.');
       });
     }
 
@@ -761,6 +805,7 @@
       peers.delete(idStr);
       remoteScreenStreams.delete(idStr);
       remoteCameraStreams.delete(idStr);
+      peerFaceCues.delete(idStr);
       const tile = document.getElementById(`peer-tile-${idStr}`);
       if (tile) tile.remove();
       const audio = document.getElementById(`peer-audio-${idStr}`);
@@ -814,7 +859,6 @@
         stageVideo.play().catch(() => {});
       };
       stageVideo.play().catch(() => {});
-      renderAvatar();
     }
 
     function hideRemoteScreenShare() {
@@ -825,7 +869,6 @@
       const stageVideo = document.getElementById('screenShareVideo');
       stageVideo.srcObject = null;
       stageCard.style.display = 'none';
-      renderAvatar();
     }
 
     async function createAndSendOffer(peerId, peerName) {
@@ -864,7 +907,6 @@
         stopBtn.style.display = 'inline-block';
         shareBtn.textContent = 'Stop Share';
         await stageVideo.play().catch(() => {});
-        renderAvatar();
 
         sendWs({
           type: 'screen-share-state',
@@ -910,13 +952,12 @@
       log('Stopped screen sharing.');
     }
 
-    async function speakText(text, speakerName = myName, broadcast = true) {
+    async function speakText(text, speakerName = myName, broadcast = true, remoteId = null) {
       const clean = String(text || '').trim();
       if (!clean) return;
 
       document.getElementById('avatarSpeakerName').textContent = speakerName;
       document.getElementById('avatarCueText').textContent = clean;
-      triggerAutomaticCuePose(clean, 2400);
 
       if (broadcast) {
         sendWs({ type: 'avatar-speak', text: clean, speakerName });
@@ -933,7 +974,7 @@
           const blob = await res.blob();
           const audioUrl = URL.createObjectURL(blob);
           const audio = new Audio(audioUrl);
-          driveAutoLipSyncFromAudioElement(audio, clean);
+          driveAutoLipSyncFromAudioElement(audio, clean, speakerName, remoteId);
           audio.onended = () => {
             stopAutoLipSync();
             URL.revokeObjectURL(audioUrl);
@@ -943,8 +984,8 @@
         }
       } catch {}
 
-      const estDuration = Math.max(1400, clean.length * 65);
-      driveAutoLipSyncFromText(clean, estDuration);
+      const estDuration = Math.max(1500, clean.length * 70);
+      driveAutoLipSyncFromText(clean, estDuration, speakerName, remoteId);
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(clean);
@@ -953,11 +994,11 @@
       }
     }
 
-    function playAudioCue(cue, broadcast = true) {
+    function playAudioCue(cue, broadcast = true, remoteId = null) {
       if (!cue || !cue.dataUrl) return;
-      document.getElementById('avatarSpeakerName').textContent = cue.speakerName || myName;
+      const speaker = cue.speakerName || myName;
+      document.getElementById('avatarSpeakerName').textContent = speaker;
       document.getElementById('avatarCueText').textContent = `Playing audio cue: ${cue.label}`;
-      triggerAutomaticCuePose(cue.label, 2400);
 
       if (broadcast) {
         sendWs({
@@ -969,7 +1010,7 @@
       }
 
       const audio = new Audio(cue.dataUrl);
-      driveAutoLipSyncFromAudioElement(audio, cue.label);
+      driveAutoLipSyncFromAudioElement(audio, cue.label, speaker, remoteId);
       audio.onended = () => stopAutoLipSync();
       audio.play().catch(() => {});
     }
@@ -987,7 +1028,6 @@
         btn.type = 'button';
         btn.textContent = cue.type === 'audio' ? `🔊 ${cue.label}` : `💬 ${cue.label}`;
         btn.onclick = () => {
-          triggerAutomaticCuePose(cue.label, 2200);
           if (cue.type === 'audio') {
             playAudioCue(cue, true);
           } else {
@@ -1030,7 +1070,7 @@
           person.admitted ? 'In Call' : 'Waiting',
           person.avatarMode ? 'Avatar On' : '',
           person.screenSharing ? 'Sharing Screen' : '',
-          person.clipCount ? `${person.clipCount} Cues` : '',
+          person.poseCount ? `${person.poseCount}/7 Cues` : '',
           pid === String(activeSpeakerId) ? 'Active Speaker' : ''
         ]
           .filter(Boolean)
@@ -1078,7 +1118,13 @@
         if (desiredRole === 'host') {
           sendWs({ type: 'register-host', room: roomCode, name: myName });
         } else {
-          sendWs({ type: 'join-guest', room: roomCode, name: myName });
+          sendWs({
+            type: 'join-guest',
+            room: roomCode,
+            name: myName,
+            poses: avatarState.myPoses,
+            clips: savedCues.filter((c) => c.type === 'audio')
+          });
         }
       };
 
@@ -1100,9 +1146,7 @@
           updateInviteLink();
           log(`Joined room ${roomCode} as ${role}.`);
           autoSyncPackToRoom();
-          if (role === 'host') {
-            await ensureLocalMedia();
-          }
+          await ensureLocalMedia();
           return;
         }
 
@@ -1110,6 +1154,7 @@
           admitted = true;
           log('Admitted to the call by host.');
           await ensureLocalMedia();
+          autoSyncPackToRoom();
           if (msg.hostId) {
             await createAndSendOffer(msg.hostId, 'Host');
           }
@@ -1118,6 +1163,30 @@
 
         if (msg.type === 'room-roster') {
           renderRoster(msg.roster, msg.activeSpeakerId);
+          return;
+        }
+
+        if (msg.type === 'active-speaker') {
+          if (msg.speaker && msg.speaker.id && String(msg.speaker.id) !== String(clientId)) {
+            peerFaceCues.set(String(msg.speaker.id), {
+              name: msg.speaker.name,
+              poses: msg.speaker.poses || {}
+            });
+            avatarState.activeRemoteId = String(msg.speaker.id);
+            avatarState.speakerName = msg.speaker.name || 'Speaker';
+            renderAvatar();
+          }
+          return;
+        }
+
+        if ((msg.type === 'guest-upload-pack' || msg.type === 'host-sync-pack') && msg.from) {
+          if (msg.poses && typeof msg.poses === 'object') {
+            peerFaceCues.set(String(msg.from), {
+              name: msg.fromName || 'Peer',
+              poses: msg.poses
+            });
+            renderAvatar();
+          }
           return;
         }
 
@@ -1166,12 +1235,14 @@
         }
 
         if (msg.type === 'avatar-speak' && msg.text) {
-          speakText(msg.text, msg.speakerName || 'Peer', false);
+          const senderId = msg.from ? String(msg.from) : null;
+          speakText(msg.text, msg.speakerName || 'Peer', false, senderId);
           return;
         }
 
         if (msg.type === 'avatar-audio-cue' && msg.dataUrl) {
-          playAudioCue({ label: msg.label || 'Audio Cue', dataUrl: msg.dataUrl, speakerName: msg.speakerName || 'Peer' }, false);
+          const senderId = msg.from ? String(msg.from) : null;
+          playAudioCue({ label: msg.label || 'Audio Cue', dataUrl: msg.dataUrl, speakerName: msg.speakerName || 'Peer' }, false, senderId);
           return;
         }
 
@@ -1211,14 +1282,14 @@
     };
 
     document.getElementById('enableCamBtn').onclick = async () => {
+      unlockAllRemoteAudio();
       await ensureLocalMedia();
       for (const [peerId, entry] of peers.entries()) {
         await createAndSendOffer(peerId, entry.name);
       }
-      for (const [, aud] of Array.from(document.querySelectorAll('audio[id^="peer-audio-"]')).map((el) => [el.id, el])) {
-        aud.play().catch(() => {});
-      }
     };
+
+    document.getElementById('captureCuesBtn').onclick = () => captureSevenFaceCues(false);
 
     document.getElementById('toggleMuteBtn').onclick = function () {
       if (!localStream) return;
@@ -1236,6 +1307,13 @@
       this.textContent = camDisabled ? 'Start Video' : 'Stop Video';
       this.classList.toggle('danger', camDisabled);
       this.classList.toggle('secondary', !camDisabled);
+      if (camDisabled && Object.keys(avatarState.myPoses).length > 0) {
+        avatarMode = true;
+        const avBtn = document.getElementById('toggleAvatarBtn');
+        avBtn.textContent = 'Avatar Mode: On';
+        avBtn.classList.remove('secondary');
+        renderAvatar();
+      }
     };
 
     document.getElementById('shareScreenBtn').onclick = () => {
@@ -1248,24 +1326,24 @@
 
     document.getElementById('stopShareBtn').onclick = () => stopScreenShare();
 
-    document.getElementById('toggleAvatarBtn').onclick = function () {
+    document.getElementById('toggleAvatarBtn').onclick = async function () {
       avatarMode = !avatarMode;
       this.textContent = avatarMode ? 'Avatar Mode: On' : 'Avatar Mode: Off';
       this.classList.toggle('secondary', !avatarMode);
-      if (avatarMode) {
-        triggerAutomaticCuePose(document.getElementById('scriptInput').value || 'pitch', 2400);
-      } else {
-        stopAutoLipSync();
+      if (avatarMode && Object.keys(avatarState.myPoses).length === 0) {
+        await captureSevenFaceCues(false);
       }
       if (localStream) {
         localStream.getVideoTracks().forEach((t) => { t.enabled = !avatarMode && !camDisabled; });
       }
       sendWs({ type: 'toggle-avatar-mode', avatarMode });
+      renderAvatar();
       log('Avatar mode ' + (avatarMode ? 'enabled' : 'disabled') + '.');
     };
 
     document.getElementById('leaveBtn').onclick = () => {
       stopScreenShare();
+      stopAutoLipSync();
       for (const id of Array.from(peers.keys())) removePeer(id);
       if (localStream) {
         localStream.getTracks().forEach((t) => t.stop());
@@ -1289,7 +1367,6 @@
       const text = document.getElementById('scriptInput').value.trim();
       if (!text) return;
       savedCues.push({ type: 'text', label: text });
-      triggerAutomaticCuePose(text, 2000);
       renderCueCards();
       autoSyncPackToRoom();
     };
@@ -1318,7 +1395,6 @@
               dataUrl: reader.result,
               speakerName: myName
             });
-            triggerAutomaticCuePose('voice cue', 2000);
             renderCueCards();
             autoSyncPackToRoom();
           };
@@ -1355,7 +1431,6 @@
             if (data && data.transcript) {
               const box = document.getElementById('scriptInput');
               box.value = (box.value ? box.value + ' ' : '') + data.transcript;
-              triggerAutomaticCuePose(data.transcript, 2000);
             } else if (data && data.error) {
               log('STT notice: ' + data.error);
             }
