@@ -300,11 +300,7 @@
             <span id="avatarStateBadge" class="badge">Pose: neutral · Viseme: REST</span>
           </div>
           <div id="avatarCueText" class="muted" style="margin-top: 4px;">
-            Lip-sync vowels & poses animate automatically during speech or recorded cues.
-          </div>
-          <div class="row" style="margin-top: 8px;">
-            <label class="muted" for="customAvatarInput">Optional Custom Portrait:</label>
-            <input id="customAvatarInput" type="file" accept="image/*" style="padding: 4px; font-size: 0.78rem;" />
+            Cue poses, gestures, and lip-sync animate automatically during speech or cues.
           </div>
         </div>
       </div>
@@ -335,8 +331,13 @@
 
   <script>
     const ICE_CONFIG = {
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
     };
+
+    const AUTO_POSES = ['neutral', 'emphatic', 'pointing', 'presenting', 'listening'];
 
     let ws = null;
     let clientId = null;
@@ -353,14 +354,14 @@
 
     const peers = new Map();
     const remoteScreenStreams = new Map();
+    const remoteCameraStreams = new Map();
     const pendingRemoteStreams = new Map();
 
     const avatarState = {
       pose: 'neutral',
       vowel: 'rest',
-      customImg: null,
-      customDataUrl: null,
-      speakingTimer: null
+      speakingTimer: null,
+      poseIndex: 0
     };
     const savedCues = [];
     let cueRecorder = null;
@@ -375,6 +376,23 @@
       logBox.scrollTop = logBox.scrollHeight;
     }
 
+    function inferCuePose(text = '', isSpeaking = false) {
+      const lower = String(text).toLowerCase();
+      if (localScreenStream || Array.from(remoteScreenStreams.keys()).length > 0) {
+        return 'presenting';
+      }
+      if (/\?|why|how|what|question|q&a/.test(lower)) {
+        return 'listening';
+      }
+      if (/look|here|see|demo|screen|slide|chart|data/.test(lower)) {
+        return 'pointing';
+      }
+      if (/!|impact|growth|scale|solve|mission|win|future/.test(lower) || isSpeaking) {
+        return 'emphatic';
+      }
+      return 'neutral';
+    }
+
     function renderAvatar() {
       const canvas = document.getElementById('avatarCanvas');
       if (!canvas) return;
@@ -383,67 +401,98 @@
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
+      const isSpeaking = avatarState.vowel !== 'rest';
       const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, avatarState.pose === 'speaking' ? '#0284c7' : '#1e293b');
-      grad.addColorStop(1, avatarState.pose === 'speaking' ? '#16a34a' : '#0f172a');
+      if (avatarState.pose === 'presenting') {
+        grad.addColorStop(0, '#0369a1');
+        grad.addColorStop(1, '#1d4ed8');
+      } else if (avatarState.pose === 'listening') {
+        grad.addColorStop(0, '#4338ca');
+        grad.addColorStop(1, '#0f172a');
+      } else {
+        grad.addColorStop(0, isSpeaking ? '#0284c7' : '#1e293b');
+        grad.addColorStop(1, isSpeaking ? '#16a34a' : '#0f172a');
+      }
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      const bob = avatarState.pose === 'speaking' ? -3 : 0;
+      const bob = isSpeaking ? -3 : avatarState.pose === 'emphatic' ? -2 : 0;
+      const tilt = avatarState.pose === 'listening' ? -0.07 : avatarState.pose === 'pointing' ? 0.05 : 0;
 
-      if (avatarState.customImg) {
-        ctx.save();
+      ctx.save();
+      ctx.translate(w / 2, h / 2 + bob);
+      ctx.rotate(tilt);
+
+      // Shoulders / cue gesture indicator
+      ctx.fillStyle = '#38bdf8';
+      if (avatarState.pose === 'pointing' || avatarState.pose === 'presenting') {
         ctx.beginPath();
-        ctx.arc(w / 2, h / 2 + bob, 58, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(avatarState.customImg, w / 2 - 58, h / 2 - 58 + bob, 116, 116);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = '#f1c27d';
-        ctx.beginPath();
-        ctx.arc(w / 2, h / 2 + bob, 50, 0, Math.PI * 2);
+        ctx.roundRect(22, 26, 44, 12, 6);
         ctx.fill();
-
-        ctx.fillStyle = '#0f172a';
+      } else if (avatarState.pose === 'emphatic') {
         ctx.beginPath();
-        ctx.arc(w / 2 - 18, h / 2 - 10 + bob, 5, 0, Math.PI * 2);
-        ctx.arc(w / 2 + 18, h / 2 - 10 + bob, 5, 0, Math.PI * 2);
+        ctx.roundRect(-56, 20, 26, 12, 6);
+        ctx.roundRect(30, 20, 26, 12, 6);
         ctx.fill();
       }
 
-      const mx = w / 2;
-      const my = h / 2 + 20 + bob;
-      ctx.fillStyle = '#7f1d1d';
+      // Head
+      ctx.fillStyle = '#f1c27d';
+      ctx.beginPath();
+      ctx.arc(0, -4, 46, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Eyes / eyebrows driven by cue pose
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(-16, -12, 4.5, 0, Math.PI * 2);
+      ctx.arc(16, -12, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 2.5;
+      if (avatarState.pose === 'emphatic' || avatarState.pose === 'pointing') {
+        ctx.beginPath();
+        ctx.moveTo(-23, -21);
+        ctx.lineTo(-9, -25);
+        ctx.moveTo(9, -25);
+        ctx.lineTo(23, -21);
+        ctx.stroke();
+      }
+
+      // Mouth / viseme
+      const my = 16;
+      ctx.fillStyle = '#7f1d1d';
       ctx.beginPath();
       switch (avatarState.vowel) {
         case 'a':
-          ctx.ellipse(mx, my, 14, 12, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, my, 13, 11, 0, 0, Math.PI * 2);
           ctx.fill();
           break;
         case 'e':
-          ctx.ellipse(mx, my, 16, 7, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, my, 15, 6.5, 0, 0, Math.PI * 2);
           ctx.fill();
           break;
         case 'i':
-          ctx.ellipse(mx, my, 13, 5, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, my, 12, 4.5, 0, 0, Math.PI * 2);
           ctx.fill();
           break;
         case 'o':
-          ctx.ellipse(mx, my, 10, 11, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, my, 9.5, 10.5, 0, 0, Math.PI * 2);
           ctx.fill();
           break;
         case 'u':
-          ctx.ellipse(mx, my, 7, 8, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, my, 7, 7.5, 0, 0, Math.PI * 2);
           ctx.fill();
           break;
         default:
-          ctx.moveTo(mx - 12, my);
-          ctx.lineTo(mx + 12, my);
+          ctx.moveTo(-11, my);
+          ctx.lineTo(11, my);
           ctx.stroke();
           break;
       }
+
+      ctx.restore();
 
       const badge = document.getElementById('avatarStateBadge');
       if (badge) {
@@ -451,11 +500,23 @@
       }
     }
 
+    function triggerAutomaticCuePose(cueText = '', durationMs = 2200) {
+      avatarState.pose = inferCuePose(cueText, true);
+      renderAvatar();
+      setTimeout(() => {
+        if (!avatarState.speakingTimer) {
+          avatarState.pose = inferCuePose('', false);
+          renderAvatar();
+        }
+      }, durationMs);
+    }
+
     function driveAutoLipSyncFromText(text, durationMs = 2400) {
       if (avatarState.speakingTimer) clearInterval(avatarState.speakingTimer);
       const vowels = (text.toLowerCase().match(/[aeiou]/g) || ['a', 'e', 'o']);
+      const basePose = inferCuePose(text, true);
       let idx = 0;
-      avatarState.pose = 'speaking';
+      avatarState.pose = basePose;
       const stepMs = Math.max(95, Math.min(180, Math.floor(durationMs / Math.max(vowels.length, 6))));
       const started = Date.now();
 
@@ -465,13 +526,19 @@
           return;
         }
         avatarState.vowel = vowels[idx % vowels.length];
+        if (idx % 5 === 0 && basePose !== 'presenting') {
+          avatarState.poseIndex = (avatarState.poseIndex + 1) % AUTO_POSES.length;
+          avatarState.pose = AUTO_POSES[avatarState.poseIndex];
+        }
         idx++;
         renderAvatar();
       }, stepMs);
       renderAvatar();
     }
 
-    function driveAutoLipSyncFromAudioElement(audioEl) {
+    function driveAutoLipSyncFromAudioElement(audioEl, cueLabel = '') {
+      const basePose = inferCuePose(cueLabel, true);
+      avatarState.pose = basePose;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
@@ -484,7 +551,6 @@
         const vowelSeq = ['a', 'e', 'o', 'i', 'u'];
         let tick = 0;
 
-        avatarState.pose = 'speaking';
         const loop = () => {
           if (audioEl.paused || audioEl.ended) {
             stopAutoLipSync();
@@ -499,8 +565,12 @@
             avatarState.vowel = 'rest';
           } else if (avg > 95) {
             avatarState.vowel = 'a';
+            avatarState.pose = 'emphatic';
           } else {
             avatarState.vowel = vowelSeq[tick % vowelSeq.length];
+            if (tick % 18 === 0) {
+              avatarState.pose = basePose === 'presenting' ? 'presenting' : AUTO_POSES[tick % AUTO_POSES.length];
+            }
             tick++;
           }
           renderAvatar();
@@ -508,7 +578,7 @@
         };
         requestAnimationFrame(loop);
       } catch {
-        driveAutoLipSyncFromText('aeiou', 2500);
+        driveAutoLipSyncFromText(cueLabel || 'aeiou', 2500);
       }
     }
 
@@ -517,18 +587,17 @@
         clearInterval(avatarState.speakingTimer);
         avatarState.speakingTimer = null;
       }
-      avatarState.pose = 'neutral';
+      avatarState.pose = inferCuePose('', false);
       avatarState.vowel = 'rest';
       renderAvatar();
     }
 
     function autoSyncPackToRoom() {
-      const poses = avatarState.customDataUrl ? { neutral: avatarState.customDataUrl } : {};
       const clips = savedCues.filter((c) => c.type === 'audio');
       if (role === 'guest') {
-        sendWs({ type: 'guest-upload-pack', poses, clips });
+        sendWs({ type: 'guest-upload-pack', poses: { auto: avatarState.pose }, clips });
       } else {
-        sendWs({ type: 'host-sync-pack', poses, clips });
+        sendWs({ type: 'host-sync-pack', poses: { auto: avatarState.pose }, clips });
       }
     }
 
@@ -583,6 +652,37 @@
       }
     }
 
+    function classifyAndRenderRemoteTrack(idStr, entry, event) {
+      const stream = event.streams[0] || new MediaStream([event.track]);
+      pendingRemoteStreams.set(stream.id, stream);
+
+      if (event.track.kind === 'audio') {
+        attachPeerAudioStream(idStr, stream);
+        return;
+      }
+
+      if (event.track.kind === 'video') {
+        const expectedScreenId = remoteScreenStreams.get(idStr);
+        const knownCameraId = remoteCameraStreams.get(idStr);
+        const isScreen =
+          (expectedScreenId && stream.id === expectedScreenId) ||
+          (knownCameraId && stream.id !== knownCameraId) ||
+          (entry.cameraStreamId && stream.id !== entry.cameraStreamId);
+
+        if (isScreen) {
+          remoteScreenStreams.set(idStr, stream.id);
+          showRemoteScreenShare(stream, `${entry.name} (Screen Share)`);
+          return;
+        }
+
+        if (!knownCameraId) {
+          remoteCameraStreams.set(idStr, stream.id);
+          entry.cameraStreamId = stream.id;
+        }
+        attachPeerCameraStream(idStr, entry.name, stream);
+      }
+    }
+
     function getOrCreatePeer(peerId, peerName = 'Peer') {
       const idStr = String(peerId);
       if (peers.has(idStr)) {
@@ -619,34 +719,17 @@
 
       pc.onconnectionstatechange = () => {
         log(`Peer ${entry.name} (${idStr}) state: ${pc.connectionState}`);
+        if (pc.connectionState === 'connected') {
+          const aud = document.getElementById(`peer-audio-${idStr}`);
+          if (aud) aud.play().catch(() => {});
+        }
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
           removePeer(idStr);
         }
       };
 
       pc.ontrack = (event) => {
-        const stream = event.streams[0] || new MediaStream([event.track]);
-        pendingRemoteStreams.set(stream.id, stream);
-
-        if (event.track.kind === 'audio') {
-          attachPeerAudioStream(idStr, stream);
-        }
-
-        if (event.track.kind === 'video') {
-          const expectedScreenId = remoteScreenStreams.get(idStr);
-          const isSecondVideoTrack =
-            entry.cameraStreamId && stream.id !== entry.cameraStreamId;
-
-          if (stream.id === expectedScreenId || isSecondVideoTrack) {
-            showRemoteScreenShare(stream, `${entry.name} (Screen Share)`);
-            return;
-          }
-
-          if (!entry.cameraStreamId) {
-            entry.cameraStreamId = stream.id;
-          }
-          attachPeerCameraStream(idStr, entry.name, stream);
-        }
+        classifyAndRenderRemoteTrack(idStr, entry, event);
       };
 
       return entry;
@@ -663,8 +746,10 @@
       }
       if (audio.srcObject !== stream) {
         audio.srcObject = stream;
-        audio.play().catch(() => {});
       }
+      audio.play().catch(() => {
+        log('Click anywhere on the page to enable remote guest audio.');
+      });
     }
 
     function removePeer(peerId) {
@@ -675,6 +760,7 @@
       }
       peers.delete(idStr);
       remoteScreenStreams.delete(idStr);
+      remoteCameraStreams.delete(idStr);
       const tile = document.getElementById(`peer-tile-${idStr}`);
       if (tile) tile.remove();
       const audio = document.getElementById(`peer-audio-${idStr}`);
@@ -703,12 +789,15 @@
         tile.appendChild(video);
         tile.appendChild(label);
         document.getElementById('videoGrid').appendChild(tile);
+      } else {
+        const label = document.getElementById(`peer-label-${peerId}`);
+        if (label) label.textContent = peerName;
       }
       if (video.srcObject !== stream) {
         video.srcObject = stream;
-        video.onloadedmetadata = () => video.play().catch(() => {});
-        video.play().catch(() => {});
       }
+      video.onloadedmetadata = () => video.play().catch(() => {});
+      video.play().catch(() => {});
     }
 
     function showRemoteScreenShare(stream, labelText) {
@@ -718,11 +807,14 @@
       const stageLabel = document.getElementById('screenShareLabel');
       stageLabel.textContent = labelText || 'Shared Screen';
       stageCard.style.display = 'block';
-      stageVideo.srcObject = stream;
+      if (stageVideo.srcObject !== stream) {
+        stageVideo.srcObject = stream;
+      }
       stageVideo.onloadedmetadata = () => {
         stageVideo.play().catch(() => {});
       };
       stageVideo.play().catch(() => {});
+      renderAvatar();
     }
 
     function hideRemoteScreenShare() {
@@ -733,6 +825,7 @@
       const stageVideo = document.getElementById('screenShareVideo');
       stageVideo.srcObject = null;
       stageCard.style.display = 'none';
+      renderAvatar();
     }
 
     async function createAndSendOffer(peerId, peerName) {
@@ -771,6 +864,7 @@
         stopBtn.style.display = 'inline-block';
         shareBtn.textContent = 'Stop Share';
         await stageVideo.play().catch(() => {});
+        renderAvatar();
 
         sendWs({
           type: 'screen-share-state',
@@ -822,6 +916,7 @@
 
       document.getElementById('avatarSpeakerName').textContent = speakerName;
       document.getElementById('avatarCueText').textContent = clean;
+      triggerAutomaticCuePose(clean, 2400);
 
       if (broadcast) {
         sendWs({ type: 'avatar-speak', text: clean, speakerName });
@@ -838,7 +933,7 @@
           const blob = await res.blob();
           const audioUrl = URL.createObjectURL(blob);
           const audio = new Audio(audioUrl);
-          driveAutoLipSyncFromAudioElement(audio);
+          driveAutoLipSyncFromAudioElement(audio, clean);
           audio.onended = () => {
             stopAutoLipSync();
             URL.revokeObjectURL(audioUrl);
@@ -862,6 +957,7 @@
       if (!cue || !cue.dataUrl) return;
       document.getElementById('avatarSpeakerName').textContent = cue.speakerName || myName;
       document.getElementById('avatarCueText').textContent = `Playing audio cue: ${cue.label}`;
+      triggerAutomaticCuePose(cue.label, 2400);
 
       if (broadcast) {
         sendWs({
@@ -873,7 +969,7 @@
       }
 
       const audio = new Audio(cue.dataUrl);
-      driveAutoLipSyncFromAudioElement(audio);
+      driveAutoLipSyncFromAudioElement(audio, cue.label);
       audio.onended = () => stopAutoLipSync();
       audio.play().catch(() => {});
     }
@@ -891,6 +987,7 @@
         btn.type = 'button';
         btn.textContent = cue.type === 'audio' ? `🔊 ${cue.label}` : `💬 ${cue.label}`;
         btn.onclick = () => {
+          triggerAutomaticCuePose(cue.label, 2200);
           if (cue.type === 'audio') {
             playAudioCue(cue, true);
           } else {
@@ -1118,6 +1215,9 @@
       for (const [peerId, entry] of peers.entries()) {
         await createAndSendOffer(peerId, entry.name);
       }
+      for (const [, aud] of Array.from(document.querySelectorAll('audio[id^="peer-audio-"]')).map((el) => [el.id, el])) {
+        aud.play().catch(() => {});
+      }
     };
 
     document.getElementById('toggleMuteBtn').onclick = function () {
@@ -1152,6 +1252,11 @@
       avatarMode = !avatarMode;
       this.textContent = avatarMode ? 'Avatar Mode: On' : 'Avatar Mode: Off';
       this.classList.toggle('secondary', !avatarMode);
+      if (avatarMode) {
+        triggerAutomaticCuePose(document.getElementById('scriptInput').value || 'pitch', 2400);
+      } else {
+        stopAutoLipSync();
+      }
       if (localStream) {
         localStream.getVideoTracks().forEach((t) => { t.enabled = !avatarMode && !camDisabled; });
       }
@@ -1175,23 +1280,6 @@
       log('Left meeting.');
     };
 
-    document.getElementById('customAvatarInput').onchange = (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          avatarState.customImg = img;
-          avatarState.customDataUrl = reader.result;
-          renderAvatar();
-          autoSyncPackToRoom();
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    };
-
     document.getElementById('speakBtn').onclick = () => {
       const text = document.getElementById('scriptInput').value.trim();
       if (text) speakText(text, myName, true);
@@ -1201,6 +1289,7 @@
       const text = document.getElementById('scriptInput').value.trim();
       if (!text) return;
       savedCues.push({ type: 'text', label: text });
+      triggerAutomaticCuePose(text, 2000);
       renderCueCards();
       autoSyncPackToRoom();
     };
@@ -1229,6 +1318,7 @@
               dataUrl: reader.result,
               speakerName: myName
             });
+            triggerAutomaticCuePose('voice cue', 2000);
             renderCueCards();
             autoSyncPackToRoom();
           };
@@ -1265,6 +1355,7 @@
             if (data && data.transcript) {
               const box = document.getElementById('scriptInput');
               box.value = (box.value ? box.value + ' ' : '') + data.transcript;
+              triggerAutomaticCuePose(data.transcript, 2000);
             } else if (data && data.error) {
               log('STT notice: ' + data.error);
             }
