@@ -38,7 +38,7 @@
     }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
       gap: 16px;
     }
     .card {
@@ -50,14 +50,12 @@
     .card h3 { margin-top: 0; font-size: 1rem; color: #e2e8f0; }
     video, img {
       width: 100%;
-      max-height: 260px;
+      max-height: 250px;
       object-fit: cover;
       border-radius: 10px;
       background: #020617;
     }
-    img.empty-stage {
-      display: none;
-    }
+    img.empty-stage { display: none; }
     .stage-placeholder {
       height: 200px;
       border-radius: 10px;
@@ -71,9 +69,7 @@
       color: #94a3b8;
       font-size: 0.9rem;
     }
-    .stage-placeholder.hidden {
-      display: none;
-    }
+    .stage-placeholder.hidden { display: none; }
     button {
       background: #2563eb;
       color: #fff;
@@ -96,6 +92,12 @@
       font-size: 0.85rem;
     }
     button.secondary:hover:not(:disabled) { background: #475569; }
+    label {
+      display: block;
+      font-size: 0.82rem;
+      color: #94a3b8;
+      margin-bottom: 4px;
+    }
     input {
       padding: 9px 10px;
       border-radius: 8px;
@@ -103,10 +105,10 @@
       background: #0f172a;
       color: #fff;
       width: 100%;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
-    .row { display: flex; gap: 6px; align-items: center; }
-    .row input { margin-bottom: 0; flex: 1; }
+    .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .row input { margin-bottom: 0; flex: 1; min-width: 180px; }
     .log {
       font-family: monospace;
       font-size: 12px;
@@ -118,8 +120,20 @@
       margin-top: 10px;
       color: #94a3b8;
     }
-    .host-only { display: none; }
-    body.is-host .host-only { display: block; }
+    .participant-row {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 8px;
+    }
+    .participant-meta {
+      font-size: 0.82rem;
+      color: #94a3b8;
+      margin: 4px 0 8px;
+    }
+    .guest-only { display: none; }
+    body.is-guest .guest-only { display: block; }
     .lobby-backdrop {
       position: fixed;
       inset: 0;
@@ -128,7 +142,7 @@
       align-items: center;
       justify-content: center;
       padding: 16px;
-      z-index: 50;
+      z-index: 9999;
     }
     .lobby-backdrop.hidden { display: none; }
     .lobby-card {
@@ -146,19 +160,51 @@
     button.join-btn { background: #0d9488; }
     button.join-btn:hover:not(:disabled) { background: #14b8a6; }
   </style>
+  <script>
+    window.enterMojoRoom = function (chosenRole) {
+      const isHost = chosenRole === 'host';
+      const roomInput = document.getElementById('roomCodeInput');
+      const rawRoom = roomInput ? roomInput.value : 'MOJO-PITCH';
+      const roomCode = (rawRoom || 'MOJO-PITCH').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'MOJO-PITCH';
+
+      const modal = document.getElementById('lobbyModal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.style.display = 'none';
+      }
+
+      document.body.classList.toggle('is-host', isHost);
+      document.body.classList.toggle('is-guest', !isHost);
+
+      const statusEl = document.getElementById('status');
+      const cacheStatus = document.getElementById('cacheStatus');
+      if (statusEl) {
+        statusEl.textContent = isHost ? `HOST (${roomCode})` : `PITCHER (${roomCode} · Pre-Syncing)`;
+      }
+      if (cacheStatus) {
+        cacheStatus.textContent = isHost
+          ? `Host room ${roomCode} active. Waiting for pitchers to upload packs and join.`
+          : `Connected to ${roomCode}. Capture your face & cues now—they auto-send to the host while you wait.`;
+      }
+
+      if (window.__mojoApplyRoomRole) {
+        window.__mojoApplyRoomRole(isHost ? 'host' : 'guest', roomCode);
+      }
+    };
+  </script>
 </head>
 <body>
   <div id="lobbyModal" class="lobby-backdrop">
     <div class="lobby-card">
       <h3>Mojo Pitch Room Entry</h3>
-      <p>Choose whether to host the pitch room or join as a guest.</p>
-      <label for="displayNameInput" style="display:block; font-size:0.85rem; color:#94a3b8; margin-bottom:4px;">
-        Your Name (optional)
-      </label>
-      <input id="displayNameInput" type="text" placeholder="e.g. Khumbo or Investor Guest" />
+      <p>Hosts moderate the room; Pitchers (Guests) pre-upload their face & voice cues before their turn.</p>
+      <label for="roomCodeInput">Room Code</label>
+      <input id="roomCodeInput" type="text" value="MOJO-PITCH" placeholder="e.g. PITCH-01" />
+      <label for="displayNameInput">Your Name</label>
+      <input id="displayNameInput" type="text" placeholder="e.g. Khumbo (Pitcher) or Host" />
       <div class="lobby-actions">
-        <button id="hostEntryBtn" type="button">Host Room</button>
-        <button id="joinEntryBtn" type="button" class="join-btn">Join Room</button>
+        <button id="hostEntryBtn" type="button" onclick="window.enterMojoRoom('host')">Host Room</button>
+        <button id="joinEntryBtn" type="button" class="join-btn" onclick="window.enterMojoRoom('guest')">Join as Pitcher</button>
       </div>
     </div>
   </div>
@@ -166,92 +212,121 @@
   <header>
     <h2>Mojo — Low-Bandwidth Pitch Room</h2>
     <div class="header-actions">
-      <div id="status" class="badge">Choose Host or Join...</div>
-      <button id="switchRoleBtn" type="button" class="secondary">Switch Role</button>
+      <div id="status" class="badge">Choose Host or Pitcher...</div>
+      <button id="switchRoleBtn" type="button" class="secondary">Switch Room / Role</button>
     </div>
   </header>
 
   <div class="grid">
     <div class="card">
-      <h3>Live Stage (Your Face Poses)</h3>
+      <h3 id="stageTitle">Live Stage (Active Pitcher)</h3>
       <div id="stagePlaceholder" class="stage-placeholder">
-        Blank stage. Capture your face poses in Host Studio to display your presenter face.
+        Blank stage. Waiting for a pitcher's face pack to go live.
       </div>
-      <img id="faceStage" class="empty-stage" alt="Presenter face" />
+      <img id="faceStage" class="empty-stage" alt="Active presenter face" />
       <div id="cacheStatus" style="margin-top:8px; font-size:13px; color:#cbd5e1;">
-        Select Host or Join to enter the room.
+        Select Host or Join as Pitcher to enter a room.
       </div>
 
-      <h4 style="margin:14px 0 6px; font-size:0.9rem; color:#94a3b8;">Pitch Cue Cards (Your Voice)</h4>
-      <div id="cueList">No recorded clips yet.</div>
+      <h4 style="margin:14px 0 6px; font-size:0.9rem; color:#94a3b8;">Active Pitcher Cue Cards</h4>
+      <div id="cueList">No cues loaded on stage yet.</div>
 
-      <h4 style="margin:14px 0 6px; font-size:0.9rem; color:#94a3b8;">Live Q&A (Cloud Neural Voice)</h4>
+      <h4 style="margin:14px 0 6px; font-size:0.9rem; color:#94a3b8;">Low-Bandwidth Q&A Fallback (Avatar TTS)</h4>
       <div class="row">
-        <input id="sayInput" type="text" placeholder="Type live answer or greeting..." />
+        <input id="sayInput" type="text" placeholder="Type answer to speak via active avatar..." />
         <button id="sayBtn" type="button">Speak</button>
+        <button id="sttBtn" type="button" class="secondary">Mic STT</button>
       </div>
+      <div id="sttStatus" style="margin-top:6px; font-size:12px; color:#93c5fd;"></div>
     </div>
 
-    <div class="card host-only">
-      <h3>Host Studio: Voice & Face Setup</h3>
+    <div class="card guest-only">
+      <h3>Pitcher Prep Studio (Auto-Sends to Host)</h3>
+      <p style="margin:0 0 10px; font-size:0.85rem; color:#cbd5e1;">
+        Record today's face poses and voice cues now—even before the host admits you. They transmit ahead of your turn.
+      </p>
+
       <div style="margin-bottom:12px;">
-        <input id="clipNameInput" type="text" placeholder="Cue name (e.g. 1-hook, 2-problem)" />
-        <button id="recBtn" type="button">Record Cue</button>
-        <button id="stopRecBtn" type="button" class="danger" disabled>Stop & Save</button>
+        <input id="clipNameInput" type="text" placeholder="Cue name (e.g. 1-hook, 2-problem, 3-ask)" />
+        <button id="recBtn" type="button">Record Voice Cue</button>
+        <button id="stopRecBtn" type="button" class="danger" disabled>Stop & Send to Host</button>
+      </div>
+      <div id="myCueList" style="margin-bottom:12px; font-size:0.85rem; color:#93c5fd;">
+        Your queued cues: 0
       </div>
 
       <video id="cam" autoplay playsinline muted></video>
       <div style="margin-top:6px;">
         <button id="startCamBtn" type="button">Start Camera</button>
-        <button id="autoCaptureBtn" type="button">Auto-Capture 7 Poses</button>
-        <button id="clearFaceBtn" type="button" class="secondary">Clear Face</button>
+        <button id="autoCaptureBtn" type="button">Capture & Send 7 Poses</button>
+        <button id="clearFaceBtn" type="button" class="secondary">Clear My Pack</button>
       </div>
       <div id="capturePrompt" style="margin-top:6px; font-size:13px; color:#93c5fd;">
-        Stage starts blank for every new user. Capture 7 poses to set your own face.
+        Capture 7 poses in today's outfit; they sync to the host automatically.
       </div>
     </div>
 
     <div class="card">
-      <h3>Room & Waiting List</h3>
-      <div id="waitingList">No guests waiting yet.</div>
+      <h3>Room Roster & Stage Control</h3>
+      <div id="waitingList">No pitchers in room yet.</div>
       <div class="log" id="logBox"></div>
     </div>
   </div>
 
   <script>
-    const STORAGE_KEY = 'mojo_user_face_poses_v1';
     const params = new URLSearchParams(location.search);
     const initialRole = params.get('role') === 'host' ? 'host' : null;
+    const initialRoom = (params.get('room') || 'MOJO-PITCH').trim().toUpperCase();
+
     let role = initialRole;
+    let roomCode = initialRoom;
     let hasEntered = Boolean(initialRole);
+    let myId = null;
+    let isAdmitted = initialRole === 'host';
+
+    // Pitcher's own local pack (only exists when role === 'guest')
+    let myPoses = {};
+    let myClips = [];
+
+    // Active stage pack (controlled by Host selecting the active speaker)
+    let activeSpeaker = null;
+    let stagePoses = {};
+    let stageClips = [];
+    let activeCycleTimer = null;
+
+    let cueRecorder = null;
+    let cueChunks = [];
+    let sttRecorder = null;
+    let sttChunks = [];
+    let isRecordingStt = false;
 
     const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${wsProtocol}//${location.host}`);
 
     const lobbyModal = document.getElementById('lobbyModal');
-    const hostEntryBtn = document.getElementById('hostEntryBtn');
-    const joinEntryBtn = document.getElementById('joinEntryBtn');
     const switchRoleBtn = document.getElementById('switchRoleBtn');
+    const roomCodeInput = document.getElementById('roomCodeInput');
     const displayNameInput = document.getElementById('displayNameInput');
 
     const logBox = document.getElementById('logBox');
     const statusEl = document.getElementById('status');
+    const stageTitle = document.getElementById('stageTitle');
     const capturePrompt = document.getElementById('capturePrompt');
     const cacheStatus = document.getElementById('cacheStatus');
     const waitingListEl = document.getElementById('waitingList');
     const cueListEl = document.getElementById('cueList');
+    const myCueListEl = document.getElementById('myCueList');
     const faceStage = document.getElementById('faceStage');
     const stagePlaceholder = document.getElementById('stagePlaceholder');
     const camVideo = document.getElementById('cam');
+    const sttBtn = document.getElementById('sttBtn');
+    const sttStatus = document.getElementById('sttStatus');
 
     const recBtn = document.getElementById('recBtn');
     const stopRecBtn = document.getElementById('stopRecBtn');
     const clipNameInput = document.getElementById('clipNameInput');
 
-    let mediaRecorder = null;
-    let audioChunks = [];
-    let activeCycleTimer = null;
-    let userPoses = loadSavedPoses();
+    if (roomCodeInput) roomCodeInput.value = initialRoom;
 
     const POSES = [
       { key: 'neutral.jpg', label: 'Calm face (mouth closed)' },
@@ -265,34 +340,6 @@
 
     const MOUTH_KEYS = ['closed.jpg', 'vowel-a.jpg', 'vowel-e.jpg', 'vowel-i.jpg', 'vowel-o.jpg', 'vowel-u.jpg'];
 
-    function loadSavedPoses() {
-      try {
-        const raw = sessionStorage.getItem(STORAGE_KEY);
-        return raw ? JSON.parse(raw) : {};
-      } catch {
-        return {};
-      }
-    }
-
-    function savePosesToSession() {
-      try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(userPoses));
-      } catch {
-        // Ignore storage quota issues
-      }
-    }
-
-    function getRestPoseSrc() {
-      return userPoses['neutral.jpg'] || Object.values(userPoses)[0] || '';
-    }
-
-    function getMouthFramesSrc() {
-      const available = MOUTH_KEYS.map((k) => userPoses[k]).filter(Boolean);
-      if (available.length) return available;
-      const rest = getRestPoseSrc();
-      return rest ? [rest] : [];
-    }
-
     function log(text) {
       const div = document.createElement('div');
       div.textContent = text;
@@ -305,17 +352,76 @@
       }
     }
 
+    function resetSessionState() {
+      stopMouthCycle();
+      myPoses = {};
+      myClips = [];
+      activeSpeaker = null;
+      stagePoses = {};
+      stageClips = [];
+      isAdmitted = false;
+      renderStageCues();
+      renderMyCueSummary();
+      setFaceByKey('neutral.jpg');
+      stageTitle.textContent = 'Live Stage (Active Pitcher)';
+      waitingListEl.textContent = 'No pitchers in room yet.';
+    }
+
     function syncRoleWithServer() {
+      if (!hasEntered || !role) return;
       const name = displayNameInput.value.trim();
       if (role === 'host') {
-        sendSocketMessage({ type: 'register-host', name });
-      } else if (hasEntered && role === 'guest') {
-        sendSocketMessage({ type: 'join-guest', name });
+        sendSocketMessage({ type: 'register-host', room: roomCode, name });
+      } else {
+        sendSocketMessage({
+          type: 'join-guest',
+          room: roomCode,
+          name,
+          poses: myPoses,
+          clips: myClips
+        });
       }
     }
 
+    window.__mojoApplyRoomRole = function (nextRole, nextRoom) {
+      resetSessionState();
+      role = nextRole;
+      roomCode = nextRoom;
+      hasEntered = true;
+      isAdmitted = role === 'host';
+      syncRoleWithServer();
+    };
+
+    switchRoleBtn.onclick = () => {
+      if (lobbyModal) {
+        lobbyModal.classList.remove('hidden');
+        lobbyModal.style.display = 'flex';
+      }
+    };
+
+    if (initialRole === 'host') {
+      if (lobbyModal) {
+        lobbyModal.classList.add('hidden');
+        lobbyModal.style.display = 'none';
+      }
+      document.body.classList.add('is-host');
+      statusEl.textContent = `HOST (${roomCode})`;
+      cacheStatus.textContent = `Host room ${roomCode} active. Waiting for pitchers to upload packs and join.`;
+    }
+
+    function getRestPoseSrc() {
+      return stagePoses['neutral.jpg'] || Object.values(stagePoses)[0] || '';
+    }
+
+    function getMouthFramesSrc() {
+      const available = MOUTH_KEYS.map((k) => stagePoses[k]).filter(Boolean);
+      if (available.length) return available;
+      const rest = getRestPoseSrc();
+      return rest ? [rest] : [];
+    }
+
     function setFaceByKey(key) {
-      const src = userPoses[key] || getRestPoseSrc();
+      const src = stagePoses[key] || getRestPoseSrc();
       if (!src) {
         faceStage.removeAttribute('src');
         faceStage.classList.add('empty-stage');
@@ -362,55 +468,35 @@
       });
     }
 
-    function renderCueButtons(clips) {
-      if (!clips || !clips.length) {
-        cueListEl.textContent = 'No recorded clips yet.';
+    function renderMyCueSummary() {
+      if (!myClips.length) {
+        myCueListEl.textContent = 'Your queued cues: 0';
+        return;
+      }
+      myCueListEl.textContent = `Your queued cues (${myClips.length}): ${myClips.map((c) => c.name).join(', ')}`;
+    }
+
+    function renderStageCues() {
+      if (!stageClips.length) {
+        cueListEl.textContent = 'No cues loaded on stage yet.';
         return;
       }
       cueListEl.innerHTML = '';
-      clips.forEach((clip) => {
+      stageClips.forEach((clip, idx) => {
         const btn = document.createElement('button');
         btn.className = 'cue';
         btn.textContent = `▶ ${clip.name}`;
         btn.onclick = () => {
-          sendSocketMessage({ type: 'play-audio', url: clip.url, name: clip.name });
-          playRecordedVoice(clip.url);
+          sendSocketMessage({ type: 'play-cue-index', index: idx, name: clip.name });
+          playAudioDataUrl(clip.dataUrl);
         };
         cueListEl.appendChild(btn);
       });
     }
 
-    async function refreshClipsAndCache() {
-      try {
-        const res = await fetch('/api/audio/list');
-        if (!res.ok) return;
-        const data = await res.json();
-        const clips = data.clips || [];
-        renderCueButtons(clips);
-
-        if ('caches' in window && clips.length) {
-          const cache = await caches.open('mojo-audio-v1');
-          await cache.addAll(clips.map((c) => c.url));
-        }
-      } catch {
-        // Ignore offline/cache errors so UI never stalls
-      }
-    }
-
-    async function autoDownloadPack() {
-      cacheStatus.textContent = 'Syncing room audio cues...';
-      await refreshClipsAndCache();
-      const poseCount = Object.keys(userPoses).length;
-      cacheStatus.textContent = poseCount
-        ? `Ready: ${poseCount} of your face poses loaded on stage.`
-        : 'Ready: Stage blank until face poses are captured.';
-      log('Room audio cues synced.');
-      setFaceByKey('neutral.jpg');
-    }
-
-    function playRecordedVoice(url) {
-      if (!url) return;
-      const audio = new Audio(url);
+    function playAudioDataUrl(dataUrl) {
+      if (!dataUrl) return;
+      const audio = new Audio(dataUrl);
       const fallbackStop = startMouthCycle(15000);
       const finish = () => {
         if (fallbackStop) clearTimeout(fallbackStop);
@@ -467,73 +553,42 @@
       }
     }
 
-    function applyRole(nextRole) {
-      role = nextRole === 'host' ? 'host' : 'guest';
-      hasEntered = true;
-      lobbyModal.classList.add('hidden');
-      document.body.classList.toggle('is-host', role === 'host');
-
-      if (role === 'host') {
-        statusEl.textContent = 'HOST MODE';
-        cacheStatus.textContent = Object.keys(userPoses).length
-          ? `${Object.keys(userPoses).length} face poses active on your stage.`
-          : 'Host ready. Capture face poses or admit guests.';
-        syncRoleWithServer();
-        refreshClipsAndCache();
-      } else {
-        statusEl.textContent = 'GUEST (Waiting for Host)';
-        cacheStatus.textContent = 'Waiting for room admission...';
-        syncRoleWithServer();
-      }
-      setFaceByKey('neutral.jpg');
+    function transmitGuestPack() {
+      if (role !== 'guest') return;
+      sendSocketMessage({
+        type: 'guest-upload-pack',
+        poses: myPoses,
+        clips: myClips
+      });
     }
-
-    hostEntryBtn.onclick = () => applyRole('host');
-    joinEntryBtn.onclick = () => applyRole('guest');
-    switchRoleBtn.onclick = () => {
-      lobbyModal.classList.remove('hidden');
-    };
-
-    if (initialRole === 'host') {
-      lobbyModal.classList.add('hidden');
-      document.body.classList.add('is-host');
-      statusEl.textContent = 'HOST MODE';
-      cacheStatus.textContent = Object.keys(userPoses).length
-        ? `${Object.keys(userPoses).length} face poses active on your stage.`
-        : 'Host ready. Capture face poses or admit guests.';
-    }
-    setFaceByKey('neutral.jpg');
 
     recBtn.onclick = async () => {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      audioChunks = [];
-      mediaRecorder = new MediaRecorder(stream);
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunks.push(e.data);
+      cueChunks = [];
+      cueRecorder = new MediaRecorder(stream);
+      cueRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) cueChunks.push(e.data);
       };
-      mediaRecorder.onstop = async () => {
+      cueRecorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const rawLabel = (clipNameInput.value || `cue-${Date.now()}`).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
-        const blob = new Blob(audioChunks, { type: 'audio/webm' });
-        const formData = new FormData();
-        formData.append('clip', blob, `${rawLabel}.webm`);
-        const res = await fetch('/api/audio/upload', { method: 'POST', body: formData });
-        const data = await res.json();
-        if (data.ok) {
-          clipNameInput.value = '';
-          renderCueButtons(data.clips);
-          log(`Saved pitch cue: ${data.file}`);
-        }
+        const name = (clipNameInput.value || `cue-${myClips.length + 1}`).trim();
+        const blob = new Blob(cueChunks, { type: 'audio/webm' });
+        const dataUrl = await blobToDataUrl(blob);
+        myClips.push({ name, dataUrl });
+        clipNameInput.value = '';
+        renderMyCueSummary();
+        transmitGuestPack();
+        log(`Sent cue "${name}" to host.`);
       };
-      mediaRecorder.start();
+      cueRecorder.start();
       recBtn.disabled = true;
       stopRecBtn.disabled = false;
-      log('Recording pitch cue...');
+      log('Recording voice cue...');
     };
 
     stopRecBtn.onclick = () => {
-      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-        mediaRecorder.stop();
+      if (cueRecorder && cueRecorder.state !== 'inactive') {
+        cueRecorder.stop();
       }
       recBtn.disabled = false;
       stopRecBtn.disabled = true;
@@ -541,52 +596,110 @@
 
     ws.onopen = () => {
       syncRoleWithServer();
-      if (role === 'host') {
-        statusEl.textContent = 'HOST MODE';
-        refreshClipsAndCache();
-      } else if (hasEntered && role === 'guest') {
-        statusEl.textContent = 'GUEST (Waiting for Host)';
-      }
     };
 
-    ws.onmessage = async (event) => {
+    ws.onmessage = (event) => {
       const msg = JSON.parse(event.data);
-      if (msg.type === 'waiting-list' && role === 'host') {
-        if (!msg.waiting.length) {
-          waitingListEl.textContent = 'No guests waiting yet.';
+
+      if (msg.type === 'room-joined') {
+        myId = msg.id;
+      }
+
+      if (msg.type === 'pack-ack') {
+        log(`Host received your pack (${msg.poseCount} poses, ${msg.clipCount} cues).`);
+      }
+
+      if (msg.type === 'room-roster') {
+        if (!msg.roster || !msg.roster.length) {
+          waitingListEl.textContent = `No pitchers in ${roomCode} yet.`;
           return;
         }
         waitingListEl.innerHTML = '';
-        msg.waiting.forEach((guestId) => {
-          const btn = document.createElement('button');
-          btn.textContent = `Admit Guest #${guestId}`;
-          btn.onclick = () => {
-            sendSocketMessage({ type: 'admit', targetId: guestId });
-          };
-          waitingListEl.appendChild(btn);
+        msg.roster.forEach((p) => {
+          const row = document.createElement('div');
+          row.className = 'participant-row';
+
+          const isCurrentSpeaker = msg.activeSpeakerId === p.id;
+          const title = document.createElement('div');
+          title.innerHTML = `<strong>${p.name}</strong> ${isCurrentSpeaker ? '· 🎙️ ON STAGE' : p.admitted ? '· In Room' : '· Waiting'}`;
+
+          const meta = document.createElement('div');
+          meta.className = 'participant-meta';
+          meta.textContent = `Pre-loaded: ${p.poseCount}/7 poses · ${p.clipCount} voice cues`;
+
+          row.appendChild(title);
+          row.appendChild(meta);
+
+          if (role === 'host') {
+            if (!p.admitted) {
+              const admitBtn = document.createElement('button');
+              admitBtn.textContent = 'Admit & Put on Stage';
+              admitBtn.onclick = () => {
+                sendSocketMessage({ type: 'admit', targetId: p.id, makeSpeaker: true });
+              };
+              row.appendChild(admitBtn);
+            } else if (!isCurrentSpeaker) {
+              const stageBtn = document.createElement('button');
+              stageBtn.className = 'cue';
+              stageBtn.textContent = 'Switch Stage to Pitcher';
+              stageBtn.onclick = () => {
+                sendSocketMessage({ type: 'set-speaker', targetId: p.id });
+              };
+              row.appendChild(stageBtn);
+            }
+          }
+
+          waitingListEl.appendChild(row);
         });
       }
 
       if (msg.type === 'admitted') {
-        statusEl.textContent = 'LIVE IN ROOM';
-        await autoDownloadPack(msg.manifestUrl);
+        isAdmitted = true;
+        statusEl.textContent = `LIVE IN ROOM (${roomCode})`;
+        cacheStatus.textContent = `Admitted to ${roomCode}. Waiting for host to put a pitcher on stage...`;
+        log(`Admitted to room ${roomCode}`);
+      }
+
+      if (msg.type === 'active-speaker') {
+        activeSpeaker = msg.speaker;
+        if (!activeSpeaker) {
+          stagePoses = {};
+          stageClips = [];
+          stageTitle.textContent = 'Live Stage (No Active Pitcher)';
+          cacheStatus.textContent = 'Stage is currently blank.';
+          renderStageCues();
+          setFaceByKey('neutral.jpg');
+          return;
+        }
+
+        stagePoses = activeSpeaker.poses || {};
+        stageClips = activeSpeaker.clips || [];
+        stageTitle.textContent = `Live Stage — ${activeSpeaker.name}`;
+        const poseCount = Object.keys(stagePoses).length;
+        cacheStatus.textContent = `${activeSpeaker.name} is on stage (${poseCount}/7 poses, ${stageClips.length} pre-loaded cues).`;
+        renderStageCues();
+        setFaceByKey('neutral.jpg');
+        log(`Stage switched to ${activeSpeaker.name}`);
       }
 
       if (msg.type === 'speak-text') {
-        log(`Live Q&A: "${msg.text}"`);
+        log(`${msg.fromName || 'Speaker'} (TTS): "${msg.text}"`);
         speakWithMouth(msg.text);
       }
 
-      if (msg.type === 'play-audio' && msg.url) {
-        log(`Playing cue: ${msg.name || 'voice clip'}`);
-        playRecordedVoice(msg.url);
+      if (msg.type === 'play-cue-index' && typeof msg.index === 'number') {
+        const clip = stageClips[msg.index];
+        if (clip) {
+          log(`Playing ${activeSpeaker?.name || 'pitcher'} cue: ${clip.name}`);
+          playAudioDataUrl(clip.dataUrl);
+        }
       }
     };
 
     document.getElementById('startCamBtn').onclick = async () => {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       camVideo.srcObject = stream;
-      capturePrompt.textContent = 'Camera ready. Click "Auto-Capture 7 Poses".';
+      capturePrompt.textContent = 'Camera ready. Click "Capture & Send 7 Poses".';
     };
 
     document.getElementById('autoCaptureBtn').onclick = async () => {
@@ -595,38 +708,30 @@
         return;
       }
       const canvas = document.createElement('canvas');
-      canvas.width = camVideo.videoWidth || 640;
-      canvas.height = camVideo.videoHeight || 480;
+      canvas.width = 280;
+      canvas.height = 210;
       const ctx = canvas.getContext('2d');
 
       for (const pose of POSES) {
         capturePrompt.textContent = `Pose now: ${pose.label} (snapping in 2s...)`;
         await new Promise((r) => setTimeout(r, 2000));
         ctx.drawImage(camVideo, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
-        const dataUrl = await blobToDataUrl(blob);
-        userPoses[pose.key] = dataUrl;
-        savePosesToSession();
-        setFaceByKey(pose.key);
-        log(`Captured ${pose.key} for your stage`);
+        const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.6));
+        myPoses[pose.key] = await blobToDataUrl(blob);
+        log(`Captured ${pose.key}`);
       }
 
-      cacheStatus.textContent = `Ready: ${Object.keys(userPoses).length} of your face poses active.`;
-      capturePrompt.textContent = 'All 7 face poses captured for your session!';
+      transmitGuestPack();
+      capturePrompt.textContent = 'All 7 poses captured and transmitted to host!';
     };
 
     document.getElementById('clearFaceBtn').onclick = () => {
-      stopMouthCycle();
-      userPoses = {};
-      try {
-        sessionStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // Ignore storage errors
-      }
-      setFaceByKey('neutral.jpg');
-      cacheStatus.textContent = 'Stage cleared (blank).';
-      capturePrompt.textContent = 'Cleared your captured poses. Stage is blank.';
-      log('Cleared face poses from stage.');
+      myPoses = {};
+      myClips = [];
+      renderMyCueSummary();
+      transmitGuestPack();
+      capturePrompt.textContent = 'Cleared your poses & cues.';
+      log('Cleared pitcher prep pack.');
     };
 
     document.getElementById('sayBtn').onclick = () => {
@@ -636,6 +741,44 @@
       sendSocketMessage({ type: 'speak-text', text });
       speakWithMouth(text);
       input.value = '';
+    };
+
+    sttBtn.onclick = async () => {
+      if (!isRecordingStt) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        sttChunks = [];
+        sttRecorder = new MediaRecorder(stream);
+        sttRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) sttChunks.push(e.data);
+        };
+        sttRecorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          sttStatus.textContent = 'Transcribing with Deepgram Nova-3...';
+          const blob = new Blob(sttChunks, { type: 'audio/webm' });
+          const formData = new FormData();
+          formData.append('audio', blob, 'speech.webm');
+          try {
+            const res = await fetch('/api/transcribe', { method: 'POST', body: formData });
+            const data = await res.json();
+            if (res.ok && data.transcript) {
+              document.getElementById('sayInput').value = data.transcript;
+              sttStatus.textContent = `Heard: "${data.transcript}"`;
+            } else {
+              sttStatus.textContent = data.error || 'Could not transcribe audio.';
+            }
+          } catch {
+            sttStatus.textContent = 'Transcription request failed.';
+          }
+        };
+        sttRecorder.start();
+        isRecordingStt = true;
+        sttBtn.textContent = 'Stop Mic';
+        sttStatus.textContent = 'Listening... click Stop Mic when finished.';
+      } else if (sttRecorder && sttRecorder.state !== 'inactive') {
+        sttRecorder.stop();
+        isRecordingStt = false;
+        sttBtn.textContent = 'Mic STT';
+      }
     };
   </script>
 </body>
