@@ -284,3 +284,104 @@ wss.on('connection', (ws) => {
           type: 'pack-ack',
           poseCount: Object.keys(sender.poses).length,
           clipCount: sender.clips.length
+    })
+  );
+  broadcastRoomRoster(currentRoom);
+  if (room.activeSpeakerId === id) {
+    broadcastActiveSpeaker(currentRoom);
+  }
+  return;
+}
+
+if (msg.type === 'admit' && sender.role === 'host' && msg.targetId) {
+  const targetId = String(msg.targetId);
+  const target = room.clients.get(targetId);
+  if (target && target.ws.readyState === 1) {
+    target.admitted = true;
+    target.ws.send(JSON.stringify({ type: 'admitted', room: currentRoom, hostId: id }));
+    if (!room.activeSpeakerId || msg.makeSpeaker) {
+      room.activeSpeakerId = targetId;
+    }
+  }
+  broadcastRoomRoster(currentRoom);
+  broadcastActiveSpeaker(currentRoom);
+  return;
+}
+
+if (msg.type === 'set-speaker' && sender.role === 'host') {
+  const targetId = msg.targetId ? String(msg.targetId) : null;
+  room.activeSpeakerId = targetId && room.clients.has(targetId) ? targetId : null;
+  broadcastRoomRoster(currentRoom);
+  broadcastActiveSpeaker(currentRoom);
+  return;
+}
+
+if (msg.type === 'toggle-avatar-mode') {
+  sender.avatarMode = Boolean(msg.avatarMode);
+  broadcastRoomRoster(currentRoom);
+  return;
+}
+
+if (msg.type === 'screen-share-state') {
+  sender.screenSharing = Boolean(msg.sharing);
+  sender.screenStreamId = sender.screenSharing && msg.streamId ? String(msg.streamId) : null;
+  broadcastRoomRoster(currentRoom);
+  for (const [peerId, c] of room.clients.entries()) {
+    if (peerId !== id && (c.role === 'host' || c.admitted) && c.ws.readyState === 1) {
+      c.ws.send(
+        JSON.stringify({
+          type: 'screen-share-state',
+          room: currentRoom,
+          from: id,
+          fromName: sender.name,
+          sharing: sender.screenSharing,
+          streamId: sender.screenStreamId
+        })
+      );
+    }
+  }
+  return;
+}
+
+if (
+  (msg.type === 'webrtc-offer' || msg.type === 'webrtc-answer' || msg.type === 'webrtc-ice') &&
+  msg.targetId
+) {
+  const target = room.clients.get(String(msg.targetId));
+  if (target && target.ws.readyState === 1 && (target.role === 'host' || target.admitted)) {
+    target.ws.send(
+      JSON.stringify({
+        ...msg,
+        from: id,
+        fromName: sender.name
+      })
+    );
+  }
+  return;
+}
+
+if (sender.role === 'host' || sender.admitted) {
+  for (const [peerId, c] of room.clients.entries()) {
+    if (peerId !== id && (c.role === 'host' || c.admitted) && c.ws.readyState === 1) {
+      c.ws.send(
+        JSON.stringify({
+          ...msg,
+          room: currentRoom,
+          from: id,
+          fromName: sender.name,
+          fromRole: sender.role
+        })
+      );
+    }
+  }
+}
+});
+
+ws.on('close', () => {
+leaveCurrentRoom();
+});
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+console.log(`Mojo pitch server running on port ${PORT}`);
+});
