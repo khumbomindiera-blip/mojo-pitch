@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mojo — Live Video Pitch Room</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -60,6 +61,22 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #1f2937;
+      padding: 4px 10px 4px 4px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+    }
+    .user-chip img {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: #374151;
     }
     .workspace {
       flex: 1;
@@ -232,14 +249,28 @@
     .lobby-backdrop.hidden { display: none; }
     .lobby-card {
       width: 100%;
-      max-width: 440px;
+      max-width: 460px;
       background: #111827;
       border: 1px solid #374151;
       border-radius: 16px;
       padding: 24px;
     }
     .lobby-card h3 { margin: 0 0 6px; font-size: 1.25rem; }
-    .lobby-card p { margin: 0 0 16px; font-size: 0.9rem; color: #9ca3af; }
+    .lobby-card p { margin: 0 0 14px; font-size: 0.9rem; color: #9ca3af; }
+    .google-box {
+      background: #030712;
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+    .signed-in-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .signed-in-banner.active { display: flex; }
     .lobby-actions {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -298,6 +329,25 @@
       <h3>Mojo Live Pitch Room</h3>
       <p>Start a live video meeting as Host or join via a room link as a Pitcher.</p>
 
+      <div class="google-box">
+        <div id="googleBtnContainer"></div>
+        <div id="googleFallbackNote" style="font-size:0.8rem; color:#9ca3af; margin-top:6px;">
+          Sign in with Google to use your Google name & photo, or enter your name below.
+        </div>
+        <div id="signedInBanner" class="signed-in-banner">
+          <div class="user-chip">
+            <img id="lobbyAvatar" alt="Google profile" />
+            <div>
+              <div id="lobbyUserName" style="font-weight:600; color:#f8fafc;"></div>
+              <div id="lobbyUserEmail" style="font-size:0.75rem; color:#9ca3af;"></div>
+            </div>
+          </div>
+          <button id="signOutBtn" type="button" class="secondary" style="margin:0; padding:6px 10px; font-size:0.78rem;">
+            Change
+          </button>
+        </div>
+      </div>
+
       <label for="displayNameInput">Your Name</label>
       <input id="displayNameInput" type="text" placeholder="e.g. Host or Pitcher Name" />
 
@@ -320,6 +370,10 @@
       <div id="inviteBanner" class="invite-banner">
         <span id="inviteUrlText" class="invite-url"></span>
         <button id="headerCopyBtn" type="button" class="cue" style="margin:0; padding:5px 10px; font-size:0.78rem;">Copy Link</button>
+      </div>
+      <div id="headerUserChip" class="user-chip" style="display:none;">
+        <img id="headerAvatar" alt="User" />
+        <span id="headerUserName"></span>
       </div>
       <div id="status" class="pill">Not in meeting</div>
     </div>
@@ -350,14 +404,14 @@
           </div>
           <div>
             <div id="cacheStatus" style="font-size:0.85rem; color:#cbd5e1; margin-bottom:10px;">
-              Pitchers can pre-upload poses & cues before admission; if network drops, cues and TTS play here.
+              Pitchers can pre-upload poses & cues before admission; typed scripts turn into speech and cue cards on slow links.
             </div>
-            <div style="font-size:0.8rem; color:#9ca3af; margin-bottom:4px;">Active Pitcher Cue Cards</div>
+            <div style="font-size:0.8rem; color:#9ca3af; margin-bottom:4px;">Active Pitcher Cue & Script Cards</div>
             <div id="cueList" style="margin-bottom:12px;">No cues loaded yet.</div>
 
-            <div style="font-size:0.8rem; color:#9ca3af; margin-bottom:4px;">Live Q&A (Nova-3 STT + Aura-2 TTS)</div>
+            <div style="font-size:0.8rem; color:#9ca3af; margin-bottom:4px;">Pitch Script & Q&A (Typed Cues + Nova-3 STT + Aura-2 TTS)</div>
             <div class="row">
-              <input id="sayInput" type="text" placeholder="Type answer or click Mic STT to speak..." />
+              <input id="sayInput" type="text" placeholder="Type what you want to present or click Mic STT..." />
               <button id="sayBtn" type="button">Speak</button>
               <button id="sttBtn" type="button" class="secondary">Mic STT</button>
             </div>
@@ -408,9 +462,11 @@
   </div>
 
   <script>
+    const GOOGLE_USER_KEY = 'mojo_google_user_v1';
     const params = new URLSearchParams(location.search);
     const urlRoom = (params.get('room') || '').trim().toUpperCase();
 
+    let googleUser = loadStoredGoogleUser();
     let role = null;
     let roomCode = urlRoom || '';
     let hasEntered = false;
@@ -421,6 +477,7 @@
     let camEnabled = true;
     let avatarMode = false;
     const peerConnections = new Map();
+    const pendingSpeechQueue = [];
 
     let myPoses = {};
     let myClips = [];
@@ -496,6 +553,114 @@
       }
     }
 
+    function flushPendingSpeech() {
+      if (ws.readyState !== WebSocket.OPEN || !pendingSpeechQueue.length) return;
+      while (pendingSpeechQueue.length) {
+        const item = pendingSpeechQueue.shift();
+        ws.send(JSON.stringify(item));
+      }
+    }
+
+    /* ---------------- Google Sign-In Setup ---------------- */
+    function loadStoredGoogleUser() {
+      try {
+        const raw = localStorage.getItem(GOOGLE_USER_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function decodeJwtPayload(token) {
+      const base64Url = token.split('.')[1];
+      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+      const jsonPayload = decodeURIComponent(
+        atob(base64)
+          .split('')
+          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+          .join('')
+      );
+      return JSON.parse(jsonPayload);
+    }
+
+    function applyGoogleProfileUI() {
+      const banner = document.getElementById('signedInBanner');
+      const btnContainer = document.getElementById('googleBtnContainer');
+      const fallbackNote = document.getElementById('googleFallbackNote');
+      const headerChip = document.getElementById('headerUserChip');
+
+      if (googleUser) {
+        banner.classList.add('active');
+        btnContainer.style.display = 'none';
+        fallbackNote.style.display = 'none';
+        document.getElementById('lobbyUserName').textContent = googleUser.name;
+        document.getElementById('lobbyUserEmail').textContent = googleUser.email;
+        if (googleUser.picture) {
+          document.getElementById('lobbyAvatar').src = googleUser.picture;
+          document.getElementById('headerAvatar').src = googleUser.picture;
+        }
+        document.getElementById('headerUserName').textContent = googleUser.name;
+        headerChip.style.display = 'flex';
+        if (!displayNameInput.value.trim()) {
+          displayNameInput.value = googleUser.name;
+        }
+      } else {
+        banner.classList.remove('active');
+        btnContainer.style.display = 'block';
+        fallbackNote.style.display = 'block';
+        headerChip.style.display = 'none';
+      }
+    }
+
+    window.handleGoogleCredential = function (response) {
+      try {
+        const profile = decodeJwtPayload(response.credential);
+        googleUser = {
+          sub: profile.sub,
+          name: profile.name || profile.email,
+          email: profile.email || '',
+          picture: profile.picture || ''
+        };
+        localStorage.setItem(GOOGLE_USER_KEY, JSON.stringify(googleUser));
+        displayNameInput.value = googleUser.name;
+        applyGoogleProfileUI();
+      } catch (err) {
+        console.error('Failed to decode Google credential:', err);
+      }
+    };
+
+    document.getElementById('signOutBtn').onclick = () => {
+      googleUser = null;
+      localStorage.removeItem(GOOGLE_USER_KEY);
+      applyGoogleProfileUI();
+    };
+
+    async function initGoogleSignIn() {
+      applyGoogleProfileUI();
+      try {
+        const res = await fetch('/api/config');
+        const cfg = await res.json();
+        if (!cfg.googleClientId) return;
+        const waitForGsi = setInterval(() => {
+          if (window.google && window.google.accounts && window.google.accounts.id) {
+            clearInterval(waitForGsi);
+            window.google.accounts.id.initialize({
+              client_id: cfg.googleClientId,
+              callback: window.handleGoogleCredential
+            });
+            window.google.accounts.id.renderButton(
+              document.getElementById('googleBtnContainer'),
+              { theme: 'filled_blue', size: 'large', width: 380 }
+            );
+          }
+        }, 200);
+      } catch {
+        // Fallback name input stays usable
+      }
+    }
+    initGoogleSignIn();
+
+    /* ---------------- Local Camera & Mic (WebRTC) ---------------- */
     async function ensureLocalMedia() {
       if (localStream) {
         localVideo.srcObject = localStream;
@@ -602,7 +767,7 @@
 
     function syncRoleWithServer() {
       if (!hasEntered || !role) return;
-      const name = displayNameInput.value.trim();
+      const name = displayNameInput.value.trim() || (googleUser ? googleUser.name : '');
       if (role === 'host') {
         sendSocketMessage({ type: 'register-host', room: roomCode, name });
       } else {
@@ -694,6 +859,7 @@
       statusEl.textContent = 'Not in meeting';
     };
 
+    /* ---------------- Avatar Stage, Typed Cues & TTS ---------------- */
     function getRestPoseSrc() {
       return stagePoses['neutral.jpg'] || Object.values(stagePoses)[0] || '';
     }
@@ -758,6 +924,14 @@
         : 'Your queued cues: 0';
     }
 
+    function appendLiveScriptCue(text, speakerName = 'Pitcher') {
+      const clean = String(text || '').trim();
+      if (!clean) return;
+      const label = `${speakerName}: ${clean.slice(0, 36)}${clean.length > 36 ? '...' : ''}`;
+      stageClips.push({ name: label, text: clean, isTypedScript: true });
+      renderStageCues();
+    }
+
     function renderStageCues() {
       if (!stageClips.length) {
         cueListEl.textContent = 'No cues loaded yet.';
@@ -769,8 +943,13 @@
         btn.className = 'cue';
         btn.textContent = `▶ ${clip.name}`;
         btn.onclick = () => {
-          sendSocketMessage({ type: 'play-cue-index', index: idx, name: clip.name });
-          playAudioDataUrl(clip.dataUrl);
+          if (clip.isTypedScript && clip.text) {
+            sendSocketMessage({ type: 'speak-text', text: clip.text, speakerName: activeSpeaker?.name || 'Pitcher' });
+            speakWithMouth(clip.text);
+          } else {
+            sendSocketMessage({ type: 'play-cue-index', index: idx, name: clip.name });
+            playAudioDataUrl(clip.dataUrl);
+          }
         };
         cueListEl.appendChild(btn);
       });
@@ -794,14 +973,19 @@
       if (!clean) return;
       const approxMs = Math.min(12000, Math.max(1500, clean.length * 80));
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+
       try {
         const res = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({ text: clean })
         });
-        const contentType = res.headers.get('content-type') || '';
+        clearTimeout(timeoutId);
 
+        const contentType = res.headers.get('content-type') || '';
         if (res.ok && contentType.startsWith('audio/')) {
           const blob = await res.blob();
           const blobUrl = URL.createObjectURL(blob);
@@ -818,7 +1002,7 @@
           return;
         }
       } catch {
-        // Fallback below
+        clearTimeout(timeoutId);
       }
 
       const fallbackStop = startMouthCycle(approxMs);
@@ -909,7 +1093,18 @@
       const input = document.getElementById('sayInput');
       const text = input.value.trim();
       if (!text) return;
-      sendSocketMessage({ type: 'speak-text', text });
+
+      const senderName = displayNameInput.value.trim() || (role === 'guest' ? 'Pitcher' : 'Host');
+      appendLiveScriptCue(text, senderName);
+
+      const packet = { type: 'speak-text', text, speakerName: senderName };
+      if (ws.readyState === WebSocket.OPEN) {
+        sendSocketMessage(packet);
+      } else {
+        pendingSpeechQueue.push(packet);
+        log('Connection interrupted: queued script line to sync on reconnect.');
+      }
+
       speakWithMouth(text);
       input.value = '';
     };
@@ -954,6 +1149,7 @@
 
     ws.onopen = () => {
       syncRoleWithServer();
+      flushPendingSpeech();
     };
 
     ws.onmessage = async (event) => {
@@ -1085,7 +1281,9 @@
       }
 
       if (msg.type === 'speak-text') {
-        log(`${msg.fromName || 'Speaker'}: "${msg.text}"`);
+        const who = msg.speakerName || msg.fromName || 'Pitcher';
+        log(`${who} (Typed Cue): "${msg.text}"`);
+        appendLiveScriptCue(msg.text, who);
         speakWithMouth(msg.text);
       }
 
