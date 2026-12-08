@@ -128,6 +128,15 @@
       text-align: center;
       padding: 18px;
     }
+    .screen-card { display: none; }
+    .screen-card.active { display: block; }
+    .screen-card video {
+      width: 100%;
+      max-height: 400px;
+      border-radius: 10px;
+      background: #030712;
+      object-fit: contain;
+    }
     .card {
       background: #111827;
       border: 1px solid #1f2937;
@@ -393,6 +402,12 @@
         </div>
       </div>
 
+      <!-- Screen Share / Pitch Deck Stage -->
+      <div class="card screen-card" id="screenShareCard">
+        <h3 id="screenShareTitle">Presentation Screen Share</h3>
+        <video id="screenShareVideo" autoplay playsinline></video>
+      </div>
+
       <div class="card">
         <h3 id="stageTitle">Low-Bandwidth Avatar Stage (Active Pitcher)</h3>
         <div class="avatar-stage-wrap">
@@ -456,6 +471,7 @@
   <div class="zoom-dock">
     <button id="toggleMicBtn" type="button" class="secondary">Mute</button>
     <button id="toggleCamBtn" type="button" class="secondary">Stop Video</button>
+    <button id="shareScreenBtn" type="button" class="secondary">Share Screen</button>
     <button id="toggleAvatarBtn" type="button" class="secondary">Avatar Mode: Off</button>
     <button id="copyInviteBtn" type="button">Copy Invite Link</button>
     <button id="leaveBtn" type="button" class="danger">Leave Meeting</button>
@@ -473,6 +489,7 @@
     let myId = null;
 
     let localStream = null;
+    let screenStream = null;
     let micEnabled = true;
     let camEnabled = true;
     let avatarMode = false;
@@ -512,6 +529,10 @@
     const localLabel = document.getElementById('localLabel');
     const remoteWaitingTile = document.getElementById('remoteWaitingTile');
     const prepCam = document.getElementById('prepCam');
+
+    const screenShareCard = document.getElementById('screenShareCard');
+    const screenShareTitle = document.getElementById('screenShareTitle');
+    const screenShareVideo = document.getElementById('screenShareVideo');
 
     const stageTitle = document.getElementById('stageTitle');
     const faceStage = document.getElementById('faceStage');
@@ -660,7 +681,7 @@
     }
     initGoogleSignIn();
 
-    /* ---------------- Local Camera & Mic (WebRTC) ---------------- */
+    /* ---------------- Local Camera, Mic & Screen Share (WebRTC) ---------------- */
     async function ensureLocalMedia() {
       if (localStream) {
         localVideo.srcObject = localStream;
@@ -680,15 +701,35 @@
       }
     }
 
+    function attachTracksToPeer(pc) {
+      if (localStream) {
+        const existingIds = new Set(pc.getSenders().map((s) => s.track && s.track.id).filter(Boolean));
+        localStream.getTracks().forEach((track) => {
+          if (!existingIds.has(track.id)) {
+            pc.addTrack(track, localStream);
+          }
+        });
+      }
+      if (screenStream) {
+        const existingIds = new Set(pc.getSenders().map((s) => s.track && s.track.id).filter(Boolean));
+        screenStream.getTracks().forEach((track) => {
+          if (!existingIds.has(track.id)) {
+            pc.addTrack(track, screenStream);
+          }
+        });
+      }
+    }
+
     function createPeerConnection(peerId, peerName) {
-      if (peerConnections.has(peerId)) return peerConnections.get(peerId);
+      if (peerConnections.has(peerId)) {
+        const existing = peerConnections.get(peerId);
+        attachTracksToPeer(existing);
+        return existing;
+      }
 
       const pc = new RTCPeerConnection(ICE_CONFIG);
       peerConnections.set(peerId, pc);
-
-      if (localStream) {
-        localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
-      }
+      attachTracksToPeer(pc);
 
       pc.onicecandidate = (event) => {
         if (event.candidate) {
@@ -701,6 +742,23 @@
       };
 
       pc.ontrack = (event) => {
+        const stream = event.streams && event.streams[0];
+        if (!stream) return;
+
+        const isScreenTrack =
+          event.track &&
+          event.track.kind === 'video' &&
+          typeof event.track.getSettings === 'function' &&
+          Boolean(event.track.getSettings().displaySurface);
+
+        if (isScreenTrack) {
+          screenShareVideo.srcObject = stream;
+          screenShareTitle.textContent = `Screen Share — ${peerName || `Participant #${peerId}`}`;
+          screenShareCard.classList.add('active');
+          screenShareVideo.play().catch(() => {});
+          return;
+        }
+
         if (remoteWaitingTile) remoteWaitingTile.style.display = 'none';
         let tile = document.getElementById(`peer-tile-${peerId}`);
         if (!tile) {
@@ -711,23 +769,28 @@
           const vid = document.createElement('video');
           vid.autoplay = true;
           vid.playsInline = true;
+          vid.muted = false;
           vid.id = `peer-video-${peerId}`;
 
           const lbl = document.createElement('div');
           lbl.className = 'tile-label';
-          lbl.textContent = peerName || `Participant #${peerId}`;
+          lbl.textContent = `${peerName || `Participant #${peerId}`} (Live)`;
 
           tile.appendChild(vid);
           tile.appendChild(lbl);
           videoGrid.appendChild(tile);
         }
+
         const vidEl = document.getElementById(`peer-video-${peerId}`);
-        if (vidEl && event.streams && event.streams[0]) {
-          vidEl.srcObject = event.streams[0];
+        if (vidEl) {
+          vidEl.srcObject = stream;
+          vidEl.muted = false;
+          vidEl.play().catch(() => {});
         }
       };
 
       pc.onconnectionstatechange = () => {
+        log(`Peer ${peerName || peerId} video state: ${pc.connectionState}`);
         if (
           pc.connectionState === 'disconnected' ||
           pc.connectionState === 'failed' ||
@@ -763,6 +826,19 @@
         targetId: peerId,
         offer
       });
+    }
+
+    async function renegotiateAllPeers() {
+      for (const [peerId, pc] of peerConnections.entries()) {
+        attachTracksToPeer(pc);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendSocketMessage({
+          type: 'webrtc-offer',
+          targetId: peerId,
+          offer
+        });
+      }
     }
 
     function syncRoleWithServer() {
@@ -830,471 +906,53 @@
       localLabel.textContent = camEnabled ? `${name} (Camera Live)` : `${name} (Camera Off)`;
     };
 
+    const shareScreenBtn = document.getElementById('shareScreenBtn');
+    shareScreenBtn.onclick = async function () {
+      if (screenStream) {
+        screenStream.getTracks().forEach((t) => t.stop());
+        screenStream = null;
+        screenShareVideo.srcObject = null;
+        screenShareCard.classList.remove('active');
+        this.textContent = 'Share Screen';
+        this.classList.remove('cue');
+        sendSocketMessage({ type: 'screen-share-state', sharing: false });
+        log('Stopped screen sharing.');
+        return;
+      }
+
+      try {
+        screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        screenShareVideo.srcObject = screenStream;
+        screenShareTitle.textContent = `Screen Share — ${displayNameInput.value.trim() || (role === 'host' ? 'Host' : 'Pitcher')}`;
+        screenShareCard.classList.add('active');
+        this.textContent = 'Stop Share';
+        this.classList.add('cue');
+        sendSocketMessage({ type: 'screen-share-state', sharing: true });
+        await renegotiateAllPeers();
+        log('Started screen sharing presentation.');
+
+        const videoTrack = screenStream.getVideoTracks()[0];
+        if (videoTrack) {
+          videoTrack.onended = () => {
+            if (screenStream) {
+              screenStream.getTracks().forEach((t) => t.stop());
+              screenStream = null;
+            }
+            screenShareVideo.srcObject = null;
+            screenShareCard.classList.remove('active');
+            shareScreenBtn.textContent = 'Share Screen';
+            shareScreenBtn.classList.remove('cue');
+            sendSocketMessage({ type: 'screen-share-state', sharing: false });
+          };
+        }
+      } catch {
+        log('Screen share cancelled or not permitted.');
+      }
+    };
+
     document.getElementById('toggleAvatarBtn').onclick = function () {
       avatarMode = !avatarMode;
       this.textContent = avatarMode ? 'Avatar Mode: ON' : 'Avatar Mode: Off';
       this.classList.toggle('cue', avatarMode);
       if (localStream) {
-        localStream.getVideoTracks().forEach((t) => (t.enabled = !avatarMode && camEnabled));
-      }
-      sendSocketMessage({ type: 'toggle-avatar-mode', avatarMode });
-      log(avatarMode ? 'Low-bandwidth avatar mode enabled.' : 'Live camera enabled.');
-    };
-
-    document.getElementById('leaveBtn').onclick = () => {
-      for (const peerId of Array.from(peerConnections.keys())) {
-        removePeerTile(peerId);
-      }
-      if (localStream) {
-        localStream.getTracks().forEach((t) => t.stop());
-        localStream = null;
-      }
-      hasEntered = false;
-      role = null;
-      const modal = document.getElementById('lobbyModal');
-      if (modal) {
-        modal.classList.remove('hidden');
-        modal.style.display = 'flex';
-      }
-      statusEl.textContent = 'Not in meeting';
-    };
-
-    /* ---------------- Avatar Stage, Typed Cues & TTS ---------------- */
-    function getRestPoseSrc() {
-      return stagePoses['neutral.jpg'] || Object.values(stagePoses)[0] || '';
-    }
-
-    function getMouthFramesSrc() {
-      const available = MOUTH_KEYS.map((k) => stagePoses[k]).filter(Boolean);
-      if (available.length) return available;
-      const rest = getRestPoseSrc();
-      return rest ? [rest] : [];
-    }
-
-    function setFaceByKey(key) {
-      const src = stagePoses[key] || getRestPoseSrc();
-      if (!src) {
-        faceStage.removeAttribute('src');
-        faceStage.classList.add('empty-stage');
-        stagePlaceholder.classList.remove('hidden');
-        return;
-      }
-      faceStage.src = src;
-      faceStage.classList.remove('empty-stage');
-      stagePlaceholder.classList.add('hidden');
-    }
-
-    function stopMouthCycle() {
-      if (activeCycleTimer) {
-        clearInterval(activeCycleTimer);
-        activeCycleTimer = null;
-      }
-      setFaceByKey('neutral.jpg');
-    }
-
-    function startMouthCycle(durationMs = 4000) {
-      stopMouthCycle();
-      const frames = getMouthFramesSrc();
-      if (!frames.length) return null;
-      let idx = 0;
-      faceStage.src = frames[0];
-      faceStage.classList.remove('empty-stage');
-      stagePlaceholder.classList.add('hidden');
-
-      activeCycleTimer = setInterval(() => {
-        idx = (idx + 1) % frames.length;
-        faceStage.src = frames[idx];
-      }, 150);
-
-      return setTimeout(stopMouthCycle, durationMs);
-    }
-
-    function blobToDataUrl(blob) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-    }
-
-    function renderMyCueSummary() {
-      myCueListEl.textContent = myClips.length
-        ? `Your queued cues (${myClips.length}): ${myClips.map((c) => c.name).join(', ')}`
-        : 'Your queued cues: 0';
-    }
-
-    function appendLiveScriptCue(text, speakerName = 'Pitcher') {
-      const clean = String(text || '').trim();
-      if (!clean) return;
-      const label = `${speakerName}: ${clean.slice(0, 36)}${clean.length > 36 ? '...' : ''}`;
-      stageClips.push({ name: label, text: clean, isTypedScript: true });
-      renderStageCues();
-    }
-
-    function renderStageCues() {
-      if (!stageClips.length) {
-        cueListEl.textContent = 'No cues loaded yet.';
-        return;
-      }
-      cueListEl.innerHTML = '';
-      stageClips.forEach((clip, idx) => {
-        const btn = document.createElement('button');
-        btn.className = 'cue';
-        btn.textContent = `▶ ${clip.name}`;
-        btn.onclick = () => {
-          if (clip.isTypedScript && clip.text) {
-            sendSocketMessage({ type: 'speak-text', text: clip.text, speakerName: activeSpeaker?.name || 'Pitcher' });
-            speakWithMouth(clip.text);
-          } else {
-            sendSocketMessage({ type: 'play-cue-index', index: idx, name: clip.name });
-            playAudioDataUrl(clip.dataUrl);
-          }
-        };
-        cueListEl.appendChild(btn);
-      });
-    }
-
-    function playAudioDataUrl(dataUrl) {
-      if (!dataUrl) return;
-      const audio = new Audio(dataUrl);
-      const fallbackStop = startMouthCycle(15000);
-      const finish = () => {
-        if (fallbackStop) clearTimeout(fallbackStop);
-        stopMouthCycle();
-      };
-      audio.onended = finish;
-      audio.onerror = finish;
-      audio.play().catch(finish);
-    }
-
-    async function speakWithMouth(text) {
-      const clean = text.trim();
-      if (!clean) return;
-      const approxMs = Math.min(12000, Math.max(1500, clean.length * 80));
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
-
-      try {
-        const res = await fetch('/api/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({ text: clean })
-        });
-        clearTimeout(timeoutId);
-
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.startsWith('audio/')) {
-          const blob = await res.blob();
-          const blobUrl = URL.createObjectURL(blob);
-          const audio = new Audio(blobUrl);
-          const fallbackStop = startMouthCycle(approxMs);
-          const finish = () => {
-            if (fallbackStop) clearTimeout(fallbackStop);
-            stopMouthCycle();
-            URL.revokeObjectURL(blobUrl);
-          };
-          audio.onended = finish;
-          audio.onerror = finish;
-          await audio.play();
-          return;
-        }
-      } catch {
-        clearTimeout(timeoutId);
-      }
-
-      const fallbackStop = startMouthCycle(approxMs);
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(clean);
-        const finish = () => {
-          if (fallbackStop) clearTimeout(fallbackStop);
-          stopMouthCycle();
-        };
-        utter.onend = finish;
-        utter.onerror = finish;
-        window.speechSynthesis.speak(utter);
-      }
-    }
-
-    function transmitGuestPack() {
-      if (role !== 'guest') return;
-      sendSocketMessage({
-        type: 'guest-upload-pack',
-        poses: myPoses,
-        clips: myClips
-      });
-    }
-
-    recBtn.onclick = async () => {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      cueChunks = [];
-      cueRecorder = new MediaRecorder(stream);
-      cueRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) cueChunks.push(e.data);
-      };
-      cueRecorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const name = (clipNameInput.value || `cue-${myClips.length + 1}`).trim();
-        const blob = new Blob(cueChunks, { type: 'audio/webm' });
-        const dataUrl = await blobToDataUrl(blob);
-        myClips.push({ name, dataUrl });
-        clipNameInput.value = '';
-        renderMyCueSummary();
-        transmitGuestPack();
-        log(`Sent cue "${name}" to host.`);
-      };
-      cueRecorder.start();
-      recBtn.disabled = true;
-      stopRecBtn.disabled = false;
-    };
-
-    stopRecBtn.onclick = () => {
-      if (cueRecorder && cueRecorder.state !== 'inactive') cueRecorder.stop();
-      recBtn.disabled = false;
-      stopRecBtn.disabled = true;
-    };
-
-    document.getElementById('autoCaptureBtn').onclick = async () => {
-      const stream = await ensureLocalMedia();
-      if (!stream) {
-        capturePrompt.textContent = 'Camera unavailable.';
-        return;
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = 280;
-      canvas.height = 210;
-      const ctx = canvas.getContext('2d');
-
-      for (const pose of POSES) {
-        capturePrompt.textContent = `Pose now: ${pose.label} (snapping in 2s...)`;
-        await new Promise((r) => setTimeout(r, 2000));
-        ctx.drawImage(prepCam || localVideo, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.6));
-        myPoses[pose.key] = await blobToDataUrl(blob);
-      }
-
-      transmitGuestPack();
-      capturePrompt.textContent = 'All 7 poses captured and sent to host!';
-      log('Captured & synced 7 poses.');
-    };
-
-    document.getElementById('clearFaceBtn').onclick = () => {
-      myPoses = {};
-      myClips = [];
-      renderMyCueSummary();
-      transmitGuestPack();
-      capturePrompt.textContent = 'Cleared your poses & cues.';
-    };
-
-    document.getElementById('sayBtn').onclick = () => {
-      const input = document.getElementById('sayInput');
-      const text = input.value.trim();
-      if (!text) return;
-
-      const senderName = displayNameInput.value.trim() || (role === 'guest' ? 'Pitcher' : 'Host');
-      appendLiveScriptCue(text, senderName);
-
-      const packet = { type: 'speak-text', text, speakerName: senderName };
-      if (ws.readyState === WebSocket.OPEN) {
-        sendSocketMessage(packet);
-      } else {
-        pendingSpeechQueue.push(packet);
-        log('Connection interrupted: queued script line to sync on reconnect.');
-      }
-
-      speakWithMouth(text);
-      input.value = '';
-    };
-
-    sttBtn.onclick = async () => {
-      if (!isRecordingStt) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        sttChunks = [];
-        sttRecorder = new MediaRecorder(stream);
-        sttRecorder.ondataavailable = (e) => {
-          if (e.data.size > 0) sttChunks.push(e.data);
-        };
-        sttRecorder.onstop = async () => {
-          stream.getTracks().forEach((t) => t.stop());
-          sttStatus.textContent = 'Transcribing with Deepgram Nova-3...';
-          const blob = new Blob(sttChunks, { type: 'audio/webm' });
-          const formData = new FormData();
-          formData.append('audio', blob, 'speech.webm');
-          try {
-            const res = await fetch('/api/transcribe', { method: 'POST', body: formData });
-            const data = await res.json();
-            if (res.ok && data.transcript) {
-              document.getElementById('sayInput').value = data.transcript;
-              sttStatus.textContent = `Heard: "${data.transcript}"`;
-            } else {
-              sttStatus.textContent = data.error || 'Could not transcribe audio.';
-            }
-          } catch {
-            sttStatus.textContent = 'Transcription request failed.';
-          }
-        };
-        sttRecorder.start();
-        isRecordingStt = true;
-        sttBtn.textContent = 'Stop Mic';
-        sttStatus.textContent = 'Listening... click Stop Mic when finished.';
-      } else if (sttRecorder && sttRecorder.state !== 'inactive') {
-        sttRecorder.stop();
-        isRecordingStt = false;
-        sttBtn.textContent = 'Mic STT';
-      }
-    };
-
-    ws.onopen = () => {
-      syncRoleWithServer();
-      flushPendingSpeech();
-    };
-
-    ws.onmessage = async (event) => {
-      const msg = JSON.parse(event.data);
-
-      if (msg.type === 'room-joined') {
-        myId = msg.id;
-      }
-
-      if (msg.type === 'pack-ack') {
-        log(`Host received pack (${msg.poseCount}/7 poses, ${msg.clipCount} cues).`);
-      }
-
-      if (msg.type === 'admitted') {
-        statusEl.textContent = `LIVE · Room ${roomCode}`;
-        log(`Admitted to live video room ${roomCode}.`);
-        if (Array.isArray(msg.peers)) {
-          for (const peer of msg.peers) {
-            await callPeer(peer.id, peer.name);
-          }
-        }
-      }
-
-      if (msg.type === 'webrtc-offer' && msg.from && msg.offer) {
-        await ensureLocalMedia();
-        const pc = createPeerConnection(msg.from, msg.fromName);
-        await pc.setRemoteDescription(new RTCSessionDescription(msg.offer));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        sendSocketMessage({
-          type: 'webrtc-answer',
-          targetId: msg.from,
-          answer
-        });
-      }
-
-      if (msg.type === 'webrtc-answer' && msg.from && msg.answer) {
-        const pc = peerConnections.get(msg.from);
-        if (pc) {
-          await pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
-        }
-      }
-
-      if (msg.type === 'webrtc-ice' && msg.from && msg.candidate) {
-        const pc = peerConnections.get(msg.from);
-        if (pc) {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-          } catch {
-            // Ignore late ICE candidates
-          }
-        }
-      }
-
-      if (msg.type === 'peer-left' && msg.peerId) {
-        removePeerTile(msg.peerId);
-      }
-
-      if (msg.type === 'room-roster') {
-        if (!msg.roster || !msg.roster.length) {
-          waitingListEl.textContent = 'No participants yet.';
-          return;
-        }
-        waitingListEl.innerHTML = '';
-        msg.roster.forEach((p) => {
-          const row = document.createElement('div');
-          row.className = 'participant-row';
-
-          const isCurrentSpeaker = msg.activeSpeakerId === p.id;
-          const badgeText =
-            p.role === 'host'
-              ? 'Host'
-              : isCurrentSpeaker
-                ? 'On Stage'
-                : p.admitted
-                  ? 'In Call'
-                  : 'Waiting Room';
-
-          const title = document.createElement('div');
-          title.innerHTML = `<strong>${p.name}</strong> · <span style="color:#93c5fd;">${badgeText}</span>`;
-          row.appendChild(title);
-
-          if (p.role === 'guest') {
-            const meta = document.createElement('div');
-            meta.className = 'participant-meta';
-            meta.textContent = `Pack: ${p.poseCount}/7 poses · ${p.clipCount} cues${p.avatarMode ? ' · Low-BW Avatar ON' : ''}`;
-            row.appendChild(meta);
-
-            if (role === 'host') {
-              if (!p.admitted) {
-                const admitBtn = document.createElement('button');
-                admitBtn.textContent = 'Admit to Call';
-                admitBtn.onclick = () => {
-                  sendSocketMessage({ type: 'admit', targetId: p.id, makeSpeaker: true });
-                };
-                row.appendChild(admitBtn);
-              } else if (!isCurrentSpeaker) {
-                const stageBtn = document.createElement('button');
-                stageBtn.className = 'cue';
-                stageBtn.textContent = 'Put on Stage';
-                stageBtn.onclick = () => {
-                  sendSocketMessage({ type: 'set-speaker', targetId: p.id });
-                };
-                row.appendChild(stageBtn);
-              }
-            }
-          }
-
-          waitingListEl.appendChild(row);
-        });
-      }
-
-      if (msg.type === 'active-speaker') {
-        activeSpeaker = msg.speaker;
-        if (!activeSpeaker) {
-          stagePoses = {};
-          stageClips = [];
-          stageTitle.textContent = 'Low-Bandwidth Avatar Stage (No Active Pitcher)';
-          renderStageCues();
-          setFaceByKey('neutral.jpg');
-          return;
-        }
-        stagePoses = activeSpeaker.poses || {};
-        stageClips = activeSpeaker.clips || [];
-        stageTitle.textContent = `Avatar Stage — ${activeSpeaker.name}`;
-        cacheStatus.textContent = `${activeSpeaker.name}: ${Object.keys(stagePoses).length}/7 poses & ${stageClips.length} cues synced.`;
-        renderStageCues();
-        setFaceByKey('neutral.jpg');
-      }
-
-      if (msg.type === 'speak-text') {
-        const who = msg.speakerName || msg.fromName || 'Pitcher';
-        log(`${who} (Typed Cue): "${msg.text}"`);
-        appendLiveScriptCue(msg.text, who);
-        speakWithMouth(msg.text);
-      }
-
-      if (msg.type === 'play-cue-index' && typeof msg.index === 'number') {
-        const clip = stageClips[msg.index];
-        if (clip) {
-          log(`Playing ${activeSpeaker?.name || 'pitcher'} cue: ${clip.name}`);
-          playAudioDataUrl(clip.dataUrl);
-        }
-      }
-    };
-  </script>
-</body>
-</html>
+        localStream.getVideoTracks().forEach((t) => (
