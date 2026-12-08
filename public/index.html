@@ -299,7 +299,7 @@
         <div style="flex: 1;">
           <div class="row" style="justify-content: space-between;">
             <strong id="avatarSpeakerName">Real-Face Cue Stage</strong>
-            <span id="avatarStateBadge" class="badge">Cue: REST · 0/7 Captured</span>
+            <span id="avatarStateBadge" class="badge">Cue: REST · 0/7 Cues</span>
           </div>
           <div id="avatarCueText" class="muted" style="margin-top: 4px;">
             Click "Start 7 Face Cues" when ready to snap mm, pause/rest, a, e, i, o, u with pauses.
@@ -339,7 +339,6 @@
       ]
     };
 
-    // 7 real-face cues: mm (closed mouth), rest (pause), a, e, i, o, u
     const CUE_SEQUENCE = ['mm', 'rest', 'a', 'e', 'i', 'o', 'u'];
     const CUE_PROMPTS = {
       mm: 'Say "mm" with lips closed, then hold briefly',
@@ -394,6 +393,26 @@
       logBox.scrollTop = logBox.scrollHeight;
     }
 
+    async function loadIceConfig() {
+      try {
+        const res = await fetch('/api/config');
+        if (res.ok) {
+          const cfg = await res.json();
+          if (Array.isArray(cfg.iceServers) && cfg.iceServers.length > 0) {
+            ICE_CONFIG.iceServers = cfg.iceServers;
+            const hasTurn = cfg.iceServers.some((s) =>
+              Array.isArray(s.urls) ? s.urls.some((u) => String(u).startsWith('turn')) : String(s.urls || '').startsWith('turn')
+            );
+            if (!hasTurn) {
+              log('STUN-only ICE active (no TURN server configured yet for strict cross-city NAT).');
+            } else {
+              log('TURN relay ICE server loaded.');
+            }
+          }
+        }
+      } catch {}
+    }
+
     function unlockMediaPlayback() {
       document.querySelectorAll('audio[id^="peer-audio-"]').forEach((el) => {
         el.muted = false;
@@ -445,10 +464,13 @@
       ctx.fillStyle = '#0b1220';
       ctx.fillRect(0, 0, w, h);
 
-      const usingRemote = Boolean(avatarState.activeRemoteId && peerFaceCues.has(String(avatarState.activeRemoteId)));
+      const remoteEntry = avatarState.activeRemoteId
+        ? peerFaceCues.get(String(avatarState.activeRemoteId))
+        : null;
+      const usingRemote = Boolean(remoteEntry && remoteEntry.poses && Object.keys(remoteEntry.poses).length > 0);
+
       if (usingRemote) {
-        const remote = peerFaceCues.get(String(avatarState.activeRemoteId));
-        const dataUrl = remote.poses[key] || remote.poses.rest || remote.poses.mm;
+        const dataUrl = remoteEntry.poses[key] || remoteEntry.poses.rest || remoteEntry.poses.mm;
         if (dataUrl) {
           let rImg = avatarState.remoteImgCache.get(dataUrl);
           if (!rImg) {
@@ -481,10 +503,12 @@
         }
       }
 
-      const capturedCount = Object.keys(avatarState.myPoses).length;
+      const shownCount = usingRemote
+        ? Object.keys(remoteEntry.poses).length
+        : Object.keys(avatarState.myPoses).length;
       const badge = document.getElementById('avatarStateBadge');
       if (badge) {
-        badge.textContent = `Cue: ${String(avatarState.cueKey || 'rest').toUpperCase()} · ${capturedCount}/7 Cues`;
+        badge.textContent = `Cue: ${String(avatarState.cueKey || 'rest').toUpperCase()} · ${shownCount}/7 Cues`;
       }
       const speakerEl = document.getElementById('avatarSpeakerName');
       if (speakerEl) {
@@ -517,6 +541,8 @@
       }
 
       isCapturingCues = true;
+      avatarState.activeRemoteId = null;
+      avatarState.speakerName = myName;
       const btn = document.getElementById('captureCuesBtn');
       const cueTextEl = document.getElementById('avatarCueText');
       if (btn) btn.textContent = 'Capturing...';
@@ -529,14 +555,12 @@
             cueTextEl.textContent = `Step ${i + 1}/7 [${cueKey.toUpperCase()}]: ${CUE_PROMPTS[cueKey]}...`;
           }
           renderAvatar();
-          // Pause 1.4s so the user can make the sound/pose and pause before snapping
           await new Promise((r) => setTimeout(r, 1400));
           const dataUrl = snapCurrentCameraFrame();
           if (dataUrl) {
             avatarState.myPoses[cueKey] = dataUrl;
             loadPoseImage(cueKey, dataUrl);
           }
-          // Brief pause between cues
           await new Promise((r) => setTimeout(r, 450));
         }
 
@@ -569,16 +593,15 @@
       return seq.length ? seq : ['mm', 'a', 'e', 'o', 'i', 'u', 'rest'];
     }
 
-    function driveAutoLipSyncFromText(text, durationMs = 3600, speakerName = myName, remoteId = null) {
+    function driveAutoLipSyncFromText(text, durationMs = 4200, speakerName = myName, remoteId = null) {
       if (avatarState.speakingTimer) clearInterval(avatarState.speakingTimer);
       const seq = textToCueSequence(text);
       let idx = 0;
       avatarState.speakerName = speakerName;
       avatarState.activeRemoteId = remoteId;
-      // Slower cadence (~280ms per cue) with pauses on 'rest'
-      const stepMs = 280;
+      const stepMs = 300;
       const started = Date.now();
-      const totalMs = Math.max(durationMs, Math.min(12000, seq.length * 240));
+      const totalMs = Math.max(durationMs, Math.min(15000, seq.length * 260));
 
       avatarState.cueKey = seq[0];
       renderAvatar();
@@ -616,7 +639,7 @@
             ctx.close().catch(() => {});
             return;
           }
-          if (!lastSwitch || now - lastSwitch >= 260) {
+          if (!lastSwitch || now - lastSwitch >= 280) {
             lastSwitch = now;
             analyser.getByteFrequencyData(data);
             let sum = 0;
@@ -636,7 +659,7 @@
         };
         requestAnimationFrame(loop);
       } catch {
-        driveAutoLipSyncFromText(cueLabel || 'mm rest a e i o u', 3600, speakerName, remoteId);
+        driveAutoLipSyncFromText(cueLabel || 'mm rest a e i o u', 4200, speakerName, remoteId);
       }
     }
 
@@ -646,7 +669,6 @@
         avatarState.speakingTimer = null;
       }
       avatarState.cueKey = 'rest';
-      avatarState.activeRemoteId = null;
       renderAvatar();
     }
 
@@ -1035,7 +1057,7 @@
         }
       } catch {}
 
-      const estDuration = Math.max(2400, clean.length * 95);
+      const estDuration = Math.max(3000, clean.length * 105);
       driveAutoLipSyncFromText(clean, estDuration, speakerName, remoteId);
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -1215,9 +1237,13 @@
 
         if (msg.type === 'active-speaker') {
           if (msg.speaker && msg.speaker.id && String(msg.speaker.id) !== String(clientId)) {
+            const existing = peerFaceCues.get(String(msg.speaker.id)) || { name: msg.speaker.name, poses: {} };
+            const incomingPoses = msg.speaker.poses && Object.keys(msg.speaker.poses).length > 0
+              ? msg.speaker.poses
+              : existing.poses;
             peerFaceCues.set(String(msg.speaker.id), {
-              name: msg.speaker.name,
-              poses: msg.speaker.poses || {}
+              name: msg.speaker.name || existing.name,
+              poses: incomingPoses
             });
             avatarState.activeRemoteId = String(msg.speaker.id);
             avatarState.speakerName = msg.speaker.name || 'Speaker';
@@ -1227,11 +1253,15 @@
         }
 
         if ((msg.type === 'guest-upload-pack' || msg.type === 'host-sync-pack') && msg.from) {
-          if (msg.poses && typeof msg.poses === 'object') {
+          if (msg.poses && typeof msg.poses === 'object' && Object.keys(msg.poses).length > 0) {
             peerFaceCues.set(String(msg.from), {
               name: msg.fromName || 'Peer',
               poses: msg.poses
             });
+            if (!avatarState.activeRemoteId) {
+              avatarState.activeRemoteId = String(msg.from);
+              avatarState.speakerName = msg.fromName || 'Peer';
+            }
             renderAvatar();
           }
           return;
@@ -1504,6 +1534,7 @@
     }
     updateInviteLink();
     renderAvatar();
+    loadIceConfig();
   </script>
 </body>
 </html>

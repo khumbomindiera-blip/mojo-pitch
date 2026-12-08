@@ -10,6 +10,9 @@ const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
 const DEEPGRAM_TTS_MODEL = process.env.DEEPGRAM_TTS_MODEL || 'aura-2-orion-en';
 const DEEPGRAM_STT_MODEL = process.env.DEEPGRAM_STT_MODEL || 'nova-3';
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const TURN_URL = process.env.TURN_URL || '';
+const TURN_USERNAME = process.env.TURN_USERNAME || '';
+const TURN_CREDENTIAL = process.env.TURN_CREDENTIAL || '';
 
 const publicDir = path.join(process.cwd(), 'public');
 
@@ -30,9 +33,23 @@ return cleaned || Math.random().toString(36).substring(2, 8).toUpperCase();
 }
 
 app.get('/api/config', (_req, res) => {
+const iceServers = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+];
+if (TURN_URL) {
+  const turnUrls = TURN_URL.split(',').map((u) => u.trim()).filter(Boolean);
+  for (const u of turnUrls) {
+    const turnEntry = { urls: u };
+    if (TURN_USERNAME) turnEntry.username = TURN_USERNAME;
+    if (TURN_CREDENTIAL) turnEntry.credential = TURN_CREDENTIAL;
+    iceServers.push(turnEntry);
+  }
+}
 res.json({
 googleClientId: GOOGLE_CLIENT_ID,
-hasDeepgram: Boolean(DEEPGRAM_API_KEY)
+hasDeepgram: Boolean(DEEPGRAM_API_KEY),
+iceServers
 });
 });
 
