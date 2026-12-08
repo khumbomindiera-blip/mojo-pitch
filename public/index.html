@@ -285,7 +285,7 @@
 
       <div class="row">
         <button id="enableCamBtn" type="button">Enable Camera & Mic</button>
-        <button id="captureCuesBtn" class="secondary" type="button">Capture 7 Face Cues</button>
+        <button id="captureCuesBtn" class="secondary" type="button">Start 7 Face Cues</button>
         <button id="toggleMuteBtn" class="secondary" type="button">Mute</button>
         <button id="toggleVideoBtn" class="secondary" type="button">Stop Video</button>
         <button id="shareScreenBtn" class="secondary" type="button">Share Screen</button>
@@ -302,7 +302,7 @@
             <span id="avatarStateBadge" class="badge">Cue: REST · 0/7 Captured</span>
           </div>
           <div id="avatarCueText" class="muted" style="margin-top: 4px;">
-            Auto-captures 7 real camera face cues (mm, pause/rest, a, e, i, o, u) and syncs them to drive speech & low-bandwidth video.
+            Click "Start 7 Face Cues" when ready to snap mm, pause/rest, a, e, i, o, u with pauses.
           </div>
         </div>
       </div>
@@ -339,16 +339,16 @@
       ]
     };
 
-    // 7 real-face cue sequence: mm (closed mouth), rest (pause), a, e, i, o, u
+    // 7 real-face cues: mm (closed mouth), rest (pause), a, e, i, o, u
     const CUE_SEQUENCE = ['mm', 'rest', 'a', 'e', 'i', 'o', 'u'];
     const CUE_PROMPTS = {
-      mm: 'Say "mm" (lips pressed/closed)',
-      rest: 'Pause with relaxed neutral face',
-      a: 'Say "ah" (open jaw)',
-      e: 'Say "eh" (wide mouth)',
-      i: 'Say "ee" (smile/narrow)',
-      o: 'Say "oh" (rounded)',
-      u: 'Say "oo" (pursed)'
+      mm: 'Say "mm" with lips closed, then hold briefly',
+      rest: 'Pause with relaxed closed/neutral face',
+      a: 'Say "ah" with jaw open, then hold briefly',
+      e: 'Say "eh" with mouth slightly wide, then hold',
+      i: 'Say "ee" with narrow smile, then hold',
+      o: 'Say "oh" with rounded lips, then hold',
+      u: 'Say "oo" with pursed lips, then hold'
     };
 
     let ws = null;
@@ -369,14 +369,16 @@
     const remoteScreenStreams = new Map();
     const remoteCameraStreams = new Map();
     const pendingRemoteStreams = new Map();
-    const peerFaceCues = new Map(); // peerId -> { name, poses: { mm, rest, a, e, i, o, u } }
+    const peerFaceCues = new Map();
 
     const avatarState = {
       cueKey: 'rest',
       speakerName: 'Real-Face Cue Stage',
       speakingTimer: null,
+      activeRemoteId: null,
       myPoses: {},
-      poseImages: {}
+      poseImages: {},
+      remoteImgCache: new Map()
     };
 
     const savedCues = [];
@@ -392,13 +394,16 @@
       logBox.scrollTop = logBox.scrollHeight;
     }
 
-    function unlockAllRemoteAudio() {
+    function unlockMediaPlayback() {
       document.querySelectorAll('audio[id^="peer-audio-"]').forEach((el) => {
         el.muted = false;
         el.play().catch(() => {});
       });
+      document.querySelectorAll('video').forEach((v) => {
+        if (v.srcObject) v.play().catch(() => {});
+      });
     }
-    document.addEventListener('click', unlockAllRemoteAudio, { passive: true });
+    document.addEventListener('click', unlockMediaPlayback, { passive: true });
 
     function loadPoseImage(key, dataUrl) {
       if (!dataUrl) return;
@@ -411,7 +416,6 @@
     }
 
     function getActivePoseMap() {
-      // If a remote peer is actively speaking/cued and we have their captured real-face poses, use them; otherwise use ours
       if (avatarState.activeRemoteId && peerFaceCues.has(String(avatarState.activeRemoteId))) {
         const remote = peerFaceCues.get(String(avatarState.activeRemoteId));
         if (remote && remote.poses && Object.keys(remote.poses).length > 0) {
@@ -434,19 +438,18 @@
         ? avatarState.cueKey
         : poses.rest
           ? 'rest'
-          : Object.keys(poses)[0] || null;
+          : poses.mm
+            ? 'mm'
+            : Object.keys(poses)[0] || null;
 
       ctx.fillStyle = '#0b1220';
       ctx.fillRect(0, 0, w, h);
 
-      const localImg = avatarState.poseImages[key] || avatarState.poseImages.rest || avatarState.poseImages.mm;
-      if (localImg && (!avatarState.activeRemoteId || !peerFaceCues.has(String(avatarState.activeRemoteId)))) {
-        ctx.drawImage(localImg, 0, 0, w, h);
-      } else if (avatarState.activeRemoteId && peerFaceCues.has(String(avatarState.activeRemoteId))) {
+      const usingRemote = Boolean(avatarState.activeRemoteId && peerFaceCues.has(String(avatarState.activeRemoteId)));
+      if (usingRemote) {
         const remote = peerFaceCues.get(String(avatarState.activeRemoteId));
         const dataUrl = remote.poses[key] || remote.poses.rest || remote.poses.mm;
         if (dataUrl) {
-          if (!avatarState.remoteImgCache) avatarState.remoteImgCache = new Map();
           let rImg = avatarState.remoteImgCache.get(dataUrl);
           if (!rImg) {
             rImg = new Image();
@@ -459,18 +462,22 @@
           }
         }
       } else {
-        // Real camera live frame fallback when available before 7-cue snapshot is taken
-        const localVid = document.getElementById('localVideo');
-        if (localVid && localVid.readyState >= 2) {
-          ctx.drawImage(localVid, 0, 0, w, h);
+        const localImg = avatarState.poseImages[key] || avatarState.poseImages.rest || avatarState.poseImages.mm;
+        if (localImg) {
+          ctx.drawImage(localImg, 0, 0, w, h);
         } else {
-          ctx.fillStyle = '#1e293b';
-          ctx.fillRect(0, 0, w, h);
-          ctx.fillStyle = '#94a3b8';
-          ctx.font = '12px system-ui, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('Enable Cam &', w / 2, h / 2 - 6);
-          ctx.fillText('Capture 7 Cues', w / 2, h / 2 + 12);
+          const localVid = document.getElementById('localVideo');
+          if (localVid && localVid.readyState >= 2 && localVid.videoWidth > 0) {
+            ctx.drawImage(localVid, 0, 0, w, h);
+          } else {
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(0, 0, w, h);
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '12px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('Click Start 7', w / 2, h / 2 - 6);
+            ctx.fillText('Face Cues', w / 2, h / 2 + 12);
+          }
         }
       }
 
@@ -487,13 +494,13 @@
 
     function snapCurrentCameraFrame() {
       const video = document.getElementById('localVideo');
-      if (!video || video.readyState < 2) return null;
+      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
       const snapCanvas = document.createElement('canvas');
       snapCanvas.width = 240;
       snapCanvas.height = 240;
       const sctx = snapCanvas.getContext('2d');
-      const vw = video.videoWidth || 240;
-      const vh = video.videoHeight || 240;
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
       const size = Math.min(vw, vh);
       const sx = (vw - size) / 2;
       const sy = (vh - size) / 2;
@@ -501,45 +508,49 @@
       return snapCanvas.toDataURL('image/jpeg', 0.72);
     }
 
-    async function captureSevenFaceCues(silent = false) {
+    async function captureSevenFaceCues() {
       if (isCapturingCues) return;
       const stream = await ensureLocalMedia();
       if (!stream) {
-        if (!silent) log('Cannot capture 7 face cues without camera access.');
+        log('Cannot capture 7 face cues without camera access.');
         return;
       }
 
       isCapturingCues = true;
       const btn = document.getElementById('captureCuesBtn');
       const cueTextEl = document.getElementById('avatarCueText');
+      if (btn) btn.textContent = 'Capturing...';
 
       try {
         for (let i = 0; i < CUE_SEQUENCE.length; i++) {
           const cueKey = CUE_SEQUENCE[i];
           avatarState.cueKey = cueKey;
           if (cueTextEl) {
-            cueTextEl.textContent = `Capturing ${i + 1}/7 [${cueKey.toUpperCase()}]: ${CUE_PROMPTS[cueKey]}...`;
+            cueTextEl.textContent = `Step ${i + 1}/7 [${cueKey.toUpperCase()}]: ${CUE_PROMPTS[cueKey]}...`;
           }
           renderAvatar();
-          await new Promise((r) => setTimeout(r, 750));
+          // Pause 1.4s so the user can make the sound/pose and pause before snapping
+          await new Promise((r) => setTimeout(r, 1400));
           const dataUrl = snapCurrentCameraFrame();
           if (dataUrl) {
             avatarState.myPoses[cueKey] = dataUrl;
             loadPoseImage(cueKey, dataUrl);
           }
+          // Brief pause between cues
+          await new Promise((r) => setTimeout(r, 450));
         }
 
         const count = Object.keys(avatarState.myPoses).length;
         avatarState.cueKey = 'rest';
         if (cueTextEl) {
-          cueTextEl.textContent = `Captured ${count}/7 real face cues (mm, rest, a, e, i, o, u) and synced to room.`;
+          cueTextEl.textContent = `Saved ${count}/7 face cues (mm, rest, a, e, i, o, u). Type a script or mute video to animate them.`;
         }
         renderAvatar();
         autoSyncPackToRoom();
-        log(`Captured ${count}/7 real face cues and synced to room.`);
+        log(`Captured ${count}/7 face cues and synced to room.`);
       } finally {
         isCapturingCues = false;
-        if (btn) btn.textContent = 'Capture 7 Face Cues';
+        if (btn) btn.textContent = 'Start 7 Face Cues';
       }
     }
 
@@ -558,17 +569,22 @@
       return seq.length ? seq : ['mm', 'a', 'e', 'o', 'i', 'u', 'rest'];
     }
 
-    function driveAutoLipSyncFromText(text, durationMs = 2400, speakerName = myName, remoteId = null) {
+    function driveAutoLipSyncFromText(text, durationMs = 3600, speakerName = myName, remoteId = null) {
       if (avatarState.speakingTimer) clearInterval(avatarState.speakingTimer);
       const seq = textToCueSequence(text);
       let idx = 0;
       avatarState.speakerName = speakerName;
       avatarState.activeRemoteId = remoteId;
-      const stepMs = Math.max(110, Math.min(200, Math.floor(durationMs / Math.max(seq.length, 6))));
+      // Slower cadence (~280ms per cue) with pauses on 'rest'
+      const stepMs = 280;
       const started = Date.now();
+      const totalMs = Math.max(durationMs, Math.min(12000, seq.length * 240));
+
+      avatarState.cueKey = seq[0];
+      renderAvatar();
 
       avatarState.speakingTimer = setInterval(() => {
-        if (Date.now() - started >= durationMs) {
+        if (Date.now() - started >= totalMs) {
           stopAutoLipSync();
           return;
         }
@@ -576,7 +592,6 @@
         idx++;
         renderAvatar();
       }, stepMs);
-      renderAvatar();
     }
 
     function driveAutoLipSyncFromAudioElement(audioEl, cueLabel = '', speakerName = myName, remoteId = null) {
@@ -591,33 +606,37 @@
         src.connect(analyser);
         analyser.connect(ctx.destination);
         const data = new Uint8Array(analyser.frequencyBinCount);
-        const seq = ['mm', 'a', 'e', 'i', 'o', 'u'];
+        const seq = ['mm', 'rest', 'a', 'e', 'i', 'o', 'u'];
         let tick = 0;
+        let lastSwitch = 0;
 
-        const loop = () => {
+        const loop = (now) => {
           if (audioEl.paused || audioEl.ended) {
             stopAutoLipSync();
             ctx.close().catch(() => {});
             return;
           }
-          analyser.getByteFrequencyData(data);
-          let sum = 0;
-          for (let i = 0; i < 24; i++) sum += data[i];
-          const avg = sum / 24;
-          if (avg < 14) {
-            avatarState.cueKey = 'rest';
-          } else if (avg < 35) {
-            avatarState.cueKey = 'mm';
-          } else {
-            avatarState.cueKey = seq[tick % seq.length];
-            tick++;
+          if (!lastSwitch || now - lastSwitch >= 260) {
+            lastSwitch = now;
+            analyser.getByteFrequencyData(data);
+            let sum = 0;
+            for (let i = 0; i < 24; i++) sum += data[i];
+            const avg = sum / 24;
+            if (avg < 14) {
+              avatarState.cueKey = 'rest';
+            } else if (avg < 35) {
+              avatarState.cueKey = 'mm';
+            } else {
+              avatarState.cueKey = seq[(tick % (seq.length - 2)) + 2];
+              tick++;
+            }
+            renderAvatar();
           }
-          renderAvatar();
           requestAnimationFrame(loop);
         };
         requestAnimationFrame(loop);
       } catch {
-        driveAutoLipSyncFromText(cueLabel || 'mm a e i o u', 2500, speakerName, remoteId);
+        driveAutoLipSyncFromText(cueLabel || 'mm rest a e i o u', 3600, speakerName, remoteId);
       }
     }
 
@@ -674,10 +693,7 @@
           attachLocalTracksToPc(entry);
         }
         log('Camera and microphone enabled.');
-
-        if (Object.keys(avatarState.myPoses).length === 0) {
-          setTimeout(() => captureSevenFaceCues(true), 400);
-        }
+        renderAvatar();
         return localStream;
       } catch (err) {
         log(`Media access notice: ${err.message}`);
@@ -696,8 +712,15 @@
       }
     }
 
+    function resolveStreamFromTrackEvent(event) {
+      if (event.streams && event.streams[0]) {
+        return event.streams[0];
+      }
+      return new MediaStream([event.track]);
+    }
+
     function classifyAndRenderRemoteTrack(idStr, entry, event) {
-      const stream = event.streams[0] || new MediaStream([event.track]);
+      const stream = resolveStreamFromTrackEvent(event);
       pendingRemoteStreams.set(stream.id, stream);
 
       if (event.track.kind === 'audio') {
@@ -741,7 +764,8 @@
         name: peerName,
         pc,
         screenSender: null,
-        cameraStreamId: null
+        cameraStreamId: null,
+        pendingIce: []
       };
       peers.set(idStr, entry);
 
@@ -764,7 +788,7 @@
       pc.onconnectionstatechange = () => {
         log(`Peer ${entry.name} (${idStr}) state: ${pc.connectionState}`);
         if (pc.connectionState === 'connected') {
-          unlockAllRemoteAudio();
+          unlockMediaPlayback();
         }
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
           removePeer(idStr);
@@ -776,6 +800,16 @@
       };
 
       return entry;
+    }
+
+    async function flushPendingIce(entry) {
+      if (!entry || !entry.pc || !entry.pc.remoteDescription || !entry.pendingIce) return;
+      while (entry.pendingIce.length > 0) {
+        const cand = entry.pendingIce.shift();
+        try {
+          await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
+        } catch {}
+      }
     }
 
     function attachPeerAudioStream(peerId, stream) {
@@ -791,9 +825,7 @@
       if (audio.srcObject !== stream) {
         audio.srcObject = stream;
       }
-      audio.play().catch(() => {
-        log('Click anywhere on the page to unmute remote audio.');
-      });
+      audio.play().catch(() => {});
     }
 
     function removePeer(peerId) {
@@ -842,7 +874,22 @@
         video.srcObject = stream;
       }
       video.onloadedmetadata = () => video.play().catch(() => {});
+      video.oncanplay = () => video.play().catch(() => {});
       video.play().catch(() => {});
+    }
+
+    function playScreenVideoElement(stageVideo, stream) {
+      if (!stageVideo || !stream) return;
+      stageVideo.muted = true;
+      stageVideo.autoplay = true;
+      stageVideo.playsInline = true;
+      if (stageVideo.srcObject !== stream) {
+        stageVideo.srcObject = stream;
+      }
+      const attemptPlay = () => stageVideo.play().catch(() => {});
+      stageVideo.onloadedmetadata = attemptPlay;
+      stageVideo.oncanplay = attemptPlay;
+      attemptPlay();
     }
 
     function showRemoteScreenShare(stream, labelText) {
@@ -852,19 +899,24 @@
       const stageLabel = document.getElementById('screenShareLabel');
       stageLabel.textContent = labelText || 'Shared Screen';
       stageCard.style.display = 'block';
-      if (stageVideo.srcObject !== stream) {
-        stageVideo.srcObject = stream;
-      }
-      stageVideo.onloadedmetadata = () => {
-        stageVideo.play().catch(() => {});
-      };
-      stageVideo.play().catch(() => {});
+      playScreenVideoElement(stageVideo, stream);
     }
 
     function hideRemoteScreenShare() {
-      if (localScreenStream) return;
-      const anyRemoteSharing = Array.from(remoteScreenStreams.keys()).length > 0;
-      if (anyRemoteSharing) return;
+      if (localScreenStream) {
+        const stageCard = document.getElementById('screenShareCard');
+        const stageVideo = document.getElementById('screenShareVideo');
+        stageCard.style.display = 'block';
+        playScreenVideoElement(stageVideo, localScreenStream);
+        return;
+      }
+      for (const [, stream] of pendingRemoteStreams.entries()) {
+        const hasActiveScreenPeer = Array.from(remoteScreenStreams.values()).includes(stream.id);
+        if (hasActiveScreenPeer) {
+          showRemoteScreenShare(stream, 'Shared Screen');
+          return;
+        }
+      }
       const stageCard = document.getElementById('screenShareCard');
       const stageVideo = document.getElementById('screenShareVideo');
       stageVideo.srcObject = null;
@@ -890,7 +942,7 @@
       }
       try {
         const screenStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { frameRate: { ideal: 24, max: 30 } },
+          video: { frameRate: { ideal: 20, max: 24 } },
           audio: false
         });
         localScreenStream = screenStream;
@@ -902,11 +954,10 @@
         const stopBtn = document.getElementById('stopShareBtn');
         const shareBtn = document.getElementById('shareScreenBtn');
         stageLabel.textContent = `${myName} (Sharing Screen)`;
-        stageVideo.srcObject = screenStream;
         stageCard.style.display = 'block';
         stopBtn.style.display = 'inline-block';
         shareBtn.textContent = 'Stop Share';
-        await stageVideo.play().catch(() => {});
+        playScreenVideoElement(stageVideo, screenStream);
 
         sendWs({
           type: 'screen-share-state',
@@ -984,7 +1035,7 @@
         }
       } catch {}
 
-      const estDuration = Math.max(1500, clean.length * 70);
+      const estDuration = Math.max(2400, clean.length * 95);
       driveAutoLipSyncFromText(clean, estDuration, speakerName, remoteId);
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -1146,7 +1197,6 @@
           updateInviteLink();
           log(`Joined room ${roomCode} as ${role}.`);
           autoSyncPackToRoom();
-          await ensureLocalMedia();
           return;
         }
 
@@ -1155,9 +1205,6 @@
           log('Admitted to the call by host.');
           await ensureLocalMedia();
           autoSyncPackToRoom();
-          if (msg.hostId) {
-            await createAndSendOffer(msg.hostId, 'Host');
-          }
           return;
         }
 
@@ -1210,6 +1257,7 @@
           await ensureLocalMedia();
           attachLocalTracksToPc(entry);
           await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          await flushPendingIce(entry);
           const answer = await entry.pc.createAnswer();
           await entry.pc.setLocalDescription(answer);
           sendWs({
@@ -1223,14 +1271,19 @@
         if (msg.type === 'webrtc-answer' && msg.from && msg.sdp) {
           const entry = getOrCreatePeer(String(msg.from), msg.fromName || 'Peer');
           await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          await flushPendingIce(entry);
           return;
         }
 
         if (msg.type === 'webrtc-ice' && msg.from && msg.candidate) {
           const entry = getOrCreatePeer(String(msg.from), msg.fromName || 'Peer');
-          try {
-            await entry.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
-          } catch {}
+          if (entry.pc.remoteDescription && entry.pc.remoteDescription.type) {
+            try {
+              await entry.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+            } catch {}
+          } else {
+            entry.pendingIce.push(msg.candidate);
+          }
           return;
         }
 
@@ -1282,14 +1335,14 @@
     };
 
     document.getElementById('enableCamBtn').onclick = async () => {
-      unlockAllRemoteAudio();
+      unlockMediaPlayback();
       await ensureLocalMedia();
       for (const [peerId, entry] of peers.entries()) {
         await createAndSendOffer(peerId, entry.name);
       }
     };
 
-    document.getElementById('captureCuesBtn').onclick = () => captureSevenFaceCues(false);
+    document.getElementById('captureCuesBtn').onclick = () => captureSevenFaceCues();
 
     document.getElementById('toggleMuteBtn').onclick = function () {
       if (!localStream) return;
@@ -1331,7 +1384,7 @@
       this.textContent = avatarMode ? 'Avatar Mode: On' : 'Avatar Mode: Off';
       this.classList.toggle('secondary', !avatarMode);
       if (avatarMode && Object.keys(avatarState.myPoses).length === 0) {
-        await captureSevenFaceCues(false);
+        await captureSevenFaceCues();
       }
       if (localStream) {
         localStream.getVideoTracks().forEach((t) => { t.enabled = !avatarMode && !camDisabled; });
