@@ -949,4 +949,250 @@
       this.textContent = avatarMode ? 'Avatar Mode: ON' : 'Avatar Mode: Off';
       this.classList.toggle('cue', avatarMode);
       if (localStream) {
-        localStream.getVideoTracks().forEach((t) => (
+        localStream.getVideoTracks().forEach((t) => { t.enabled = !avatarMode && !camDisabled; });
+          }
+          return;
+        }
+
+        if (msg.type === 'webrtc-offer' && msg.from && msg.sdp) {
+          const entry = getOrCreatePeer(String(msg.from), msg.fromName || 'Peer');
+          await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          const answer = await entry.pc.createAnswer();
+          await entry.pc.setLocalDescription(answer);
+          sendWs({
+            type: 'webrtc-answer',
+            targetId: String(msg.from),
+            sdp: entry.pc.localDescription
+          });
+          return;
+        }
+
+        if (msg.type === 'webrtc-answer' && msg.from && msg.sdp) {
+          const entry = getOrCreatePeer(String(msg.from), msg.fromName || 'Peer');
+          await entry.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          return;
+        }
+
+        if (msg.type === 'webrtc-ice' && msg.from && msg.candidate) {
+          const entry = getOrCreatePeer(String(msg.from), msg.fromName || 'Peer');
+          try {
+            await entry.pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          } catch {}
+          return;
+        }
+
+        if (msg.type === 'avatar-speak' && msg.text) {
+          speakText(msg.text, msg.speakerName || 'Peer', false);
+          return;
+        }
+
+        if (msg.type === 'avatar-audio-cue' && msg.dataUrl) {
+          playAudioCue({ label: msg.label || 'Audio Cue', dataUrl: msg.dataUrl, speakerName: msg.speakerName || 'Peer' }, false);
+          return;
+        }
+
+        if (msg.type === 'peer-left' && msg.id) {
+          removePeer(String(msg.id));
+        }
+      };
+
+      ws.onclose = () => {
+        log('Disconnected from signaling server.');
+      };
+    }
+
+    function enterRoom(desiredRole) {
+      const nameVal = document.getElementById('nameInput').value.trim();
+      const roomVal = document.getElementById('roomInput').value.trim();
+      myName = nameVal || (desiredRole === 'host' ? 'Host' : 'Guest Pitcher');
+      roomCode = roomVal || '1234';
+      updateInviteLink();
+      document.getElementById('lobbyModal').style.display = 'none';
+      connectWebSocket(desiredRole);
+    }
+
+    document.getElementById('createHostBtn').onclick = () => enterRoom('host');
+    document.getElementById('joinGuestBtn').onclick = () => enterRoom('guest');
+
+    document.getElementById('copyLinkBtn').onclick = async () => {
+      updateInviteLink();
+      const link = document.getElementById('inviteLinkInput').value;
+      try {
+        await navigator.clipboard.writeText(link);
+        log('Invite link copied.');
+      } catch {
+        log('Copy link from box: ' + link);
+      }
+    };
+
+    document.getElementById('enableCamBtn').onclick = async () => {
+      await ensureLocalMedia();
+      for (const [peerId, entry] of peers.entries()) {
+        attachLocalTracksToPc(entry);
+        await createAndSendOffer(peerId, entry.name);
+      }
+    };
+
+    document.getElementById('toggleMuteBtn').onclick = function () {
+      if (!localStream) return;
+      micMuted = !micMuted;
+      localStream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
+      this.textContent = micMuted ? 'Unmute' : 'Mute';
+      this.classList.toggle('danger', micMuted);
+      this.classList.toggle('secondary', !micMuted);
+    };
+
+    document.getElementById('toggleVideoBtn').onclick = function () {
+      if (!localStream) return;
+      camDisabled = !camDisabled;
+      localStream.getVideoTracks().forEach((t) => { t.enabled = !camDisabled; });
+      this.textContent = camDisabled ? 'Start Video' : 'Stop Video';
+      this.classList.toggle('danger', camDisabled);
+      this.classList.toggle('secondary', !camDisabled);
+    };
+
+    document.getElementById('shareScreenBtn').onclick = () => {
+      if (localScreenStream) {
+        stopScreenShare();
+      } else {
+        startScreenShare();
+      }
+    };
+
+    document.getElementById('stopShareBtn').onclick = () => stopScreenShare();
+
+    document.getElementById('toggleAvatarBtn').onclick = function () {
+      avatarMode = !avatarMode;
+      this.textContent = avatarMode ? 'Avatar Mode: On' : 'Avatar Mode: Off';
+      this.classList.toggle('secondary', !avatarMode);
+      sendWs({ type: 'avatar-mode', enabled: avatarMode });
+      log('Avatar mode ' + (avatarMode ? 'enabled' : 'disabled') + '.');
+    };
+
+    document.getElementById('leaveBtn').onclick = () => {
+      stopScreenShare();
+      for (const id of Array.from(peers.keys())) removePeer(id);
+      if (localStream) {
+        localStream.getTracks().forEach((t) => t.stop());
+        localStream = null;
+      }
+      if (ws) {
+        try { ws.close(); } catch {}
+        ws = null;
+      }
+      document.getElementById('lobbyModal').style.display = 'flex';
+      document.getElementById('roomBadge').textContent = 'LOBBY';
+      log('Left meeting.');
+    };
+
+    document.getElementById('customAvatarInput').onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          avatarState.customImg = img;
+          avatarState.customDataUrl = reader.result;
+          renderAvatar();
+          autoSyncPackToRoom();
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    };
+
+    document.getElementById('speakBtn').onclick = () => {
+      const text = document.getElementById('scriptInput').value.trim();
+      if (text) speakText(text, myName, true);
+    };
+
+    document.getElementById('addCueBtn').onclick = () => {
+      const text = document.getElementById('scriptInput').value.trim();
+      if (!text) return;
+      savedCues.push({ type: 'text', label: text });
+      renderCueCards();
+      autoSyncPackToRoom();
+    };
+
+    document.getElementById('recordCueBtn').onclick = async function () {
+      if (cueRecorder && cueRecorder.state === 'recording') {
+        cueRecorder.stop();
+        this.textContent = 'Record Audio Cue';
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        cueChunks = [];
+        cueRecorder = new MediaRecorder(stream);
+        cueRecorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) cueChunks.push(ev.data);
+        };
+        cueRecorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(cueChunks, { type: cueRecorder.mimeType || 'audio/webm' });
+          const reader = new FileReader();
+          reader.onload = () => {
+            savedCues.push({
+              type: 'audio',
+              label: `Voice Cue ${savedCues.length + 1}`,
+              dataUrl: reader.result,
+              speakerName: myName
+            });
+            renderCueCards();
+            autoSyncPackToRoom();
+          };
+          reader.readAsDataURL(blob);
+        };
+        cueRecorder.start();
+        this.textContent = 'Stop Recording';
+      } catch (err) {
+        log('Microphone error: ' + err.message);
+      }
+    };
+
+    document.getElementById('micSttBtn').onclick = async function () {
+      if (sttRecorder && sttRecorder.state === 'recording') {
+        sttRecorder.stop();
+        this.textContent = 'Voice-to-Text (STT)';
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        sttChunks = [];
+        sttRecorder = new MediaRecorder(stream);
+        sttRecorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) sttChunks.push(ev.data);
+        };
+        sttRecorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(sttChunks, { type: sttRecorder.mimeType || 'audio/webm' });
+          const fd = new FormData();
+          fd.append('audio', blob, 'speech.webm');
+          try {
+            const res = await fetch('/api/stt', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (data && data.transcript) {
+              const box = document.getElementById('scriptInput');
+              box.value = (box.value ? box.value + ' ' : '') + data.transcript;
+            }
+          } catch (err) {
+            log('STT error: ' + err.message);
+          }
+        };
+        sttRecorder.start();
+        this.textContent = 'Stop STT';
+      } catch (err) {
+        log('Microphone error: ' + err.message);
+      }
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('room')) {
+      document.getElementById('roomInput').value = params.get('room');
+    }
+    updateInviteLink();
+    renderAvatar();
+  </script>
+</body>
+</html>
