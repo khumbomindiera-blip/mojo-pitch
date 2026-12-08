@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -310,6 +310,27 @@
         </div>
       </div>
 
+        <h3>Avatar Poses, Vowels & Audio Cues</h3>
+  <div class="row">
+    <label class="muted">Pose:</label>
+    <select id="poseSelect">
+      <option value="neutral">Neutral</option>
+      <option value="speaking">Speaking</option>
+      <option value="point">Point</option>
+    </select>
+    <input id="poseFileInput" type="file" accept="image/*" />
+    <label class="muted">Vowel:</label>
+    <select id="vowelSelect">
+      <option value="rest">Rest</option>
+      <option value="a">A</option>
+      <option value="e">E</option>
+      <option value="i">I</option>
+      <option value="o">O</option>
+      <option value="u">U</option>
+    </select>
+    <button id="recordCueBtn" class="secondary" type="button">Record Cue</button>
+    <button id="syncPackBtn" class="secondary" type="button">Sync Pack</button>
+  </div>
       <h3>Active Pitcher Cue & Script Cards</h3>
       <div id="cueCards" class="cue-list">
         <span class="muted">No cues loaded yet.</span>
@@ -700,7 +721,7 @@
           String(person.id) === String(activeSpeakerId) ? 'Active Speaker' : ''
         ]
           .filter(Boolean)
-          .join(' · ');
+          .join(' Â· ');
         info.innerHTML = `<strong>${person.name}</strong> <div class="muted">${statusTags}</div>`;
 
         const actions = document.createElement('div');
@@ -761,7 +782,7 @@
           roomCode = msg.room;
           role = msg.role;
           admitted = Boolean(msg.admitted);
-          document.getElementById('roomBadge').textContent = `${role.toUpperCase()} · Room ${roomCode}`;
+          document.getElementById('roomBadge').textContent = `${role.toUpperCase()} Â· Room ${roomCode}`;
           document.getElementById('localLabel').textContent = `${myName} (${role})`;
           updateInviteLink();
           log(`Joined room ${roomCode} as ${role}.`);
@@ -975,3 +996,4 @@
   </script>
 </body>
 </html>
+
