@@ -144,6 +144,7 @@ function broadcastRoomRoster(roomCode) {
       role: c.role,
       admitted: c.admitted,
       avatarMode: Boolean(c.avatarMode),
+      screenSharing: Boolean(c.screenSharing),
       poseCount: Object.keys(c.poses || {}).length,
       clipCount: (c.clips || []).length
     });
@@ -235,6 +236,7 @@ wss.on('connection', (ws) => {
         role: 'host',
         admitted: true,
         avatarMode: false,
+        screenSharing: false,
         name: String(msg.name || '').trim() || 'Host',
         poses: {},
         clips: []
@@ -255,6 +257,7 @@ wss.on('connection', (ws) => {
         role: 'guest',
         admitted: false,
         avatarMode: false,
+        screenSharing: false,
         name: String(msg.name || '').trim() || `Pitcher #${id}`,
         poses: msg.poses && typeof msg.poses === 'object' ? msg.poses : {},
         clips: Array.isArray(msg.clips) ? msg.clips : []
@@ -292,19 +295,7 @@ wss.on('connection', (ws) => {
       const target = room.clients.get(targetId);
       if (target && target.ws.readyState === 1) {
         target.admitted = true;
-        const admittedPeers = [];
-        for (const [peerId, c] of room.clients.entries()) {
-          if (peerId !== targetId && (c.role === 'host' || c.admitted)) {
-            admittedPeers.push({ id: peerId, name: c.name, role: c.role });
-          }
-        }
-        target.ws.send(
-          JSON.stringify({
-            type: 'admitted',
-            room: currentRoom,
-            peers: admittedPeers
-          })
-        );
+        target.ws.send(JSON.stringify({ type: 'admitted', room: currentRoom }));
         if (!room.activeSpeakerId || msg.makeSpeaker) {
           room.activeSpeakerId = targetId;
         }
@@ -328,6 +319,11 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'screen-share-state') {
+      sender.screenSharing = Boolean(msg.sharing);
+      broadcastRoomRoster(currentRoom);
+    }
+
     if (
       (msg.type === 'webrtc-offer' || msg.type === 'webrtc-answer' || msg.type === 'webrtc-ice') &&
       msg.targetId
@@ -348,7 +344,15 @@ wss.on('connection', (ws) => {
     if (sender.role === 'host' || sender.admitted) {
       for (const [peerId, c] of room.clients.entries()) {
         if (peerId !== id && (c.role === 'host' || c.admitted) && c.ws.readyState === 1) {
-          c.ws.send(JSON.stringify({ ...msg, room: currentRoom, from: id, fromName: sender.name }));
+          c.ws.send(
+            JSON.stringify({
+              ...msg,
+              room: currentRoom,
+              from: id,
+              fromName: sender.name,
+              fromRole: sender.role
+            })
+          );
         }
       }
     }
