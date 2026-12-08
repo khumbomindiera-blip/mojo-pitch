@@ -9,6 +9,7 @@ const PORT = process.env.PORT || 3000;
 const DEEPGRAM_API_KEY = process.env.DEEPGRAM_API_KEY || '';
 const DEEPGRAM_TTS_MODEL = process.env.DEEPGRAM_TTS_MODEL || 'aura-2-orion-en';
 const DEEPGRAM_STT_MODEL = process.env.DEEPGRAM_STT_MODEL || 'nova-3';
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 
 const publicDir = path.join(process.cwd(), 'public');
 
@@ -27,6 +28,13 @@ function normalizeRoom(code) {
     .replace(/[^A-Z0-9_-]/g, '');
   return cleaned || Math.random().toString(36).substring(2, 8).toUpperCase();
 }
+
+app.get('/api/config', (_req, res) => {
+  res.json({
+    googleClientId: GOOGLE_CLIENT_ID,
+    hasDeepgram: Boolean(DEEPGRAM_API_KEY)
+  });
+});
 
 app.post('/api/tts', async (req, res) => {
   const text = req.body && req.body.text ? String(req.body.text).trim() : '';
