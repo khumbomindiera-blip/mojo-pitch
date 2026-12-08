@@ -12,7 +12,7 @@ const DEEPGRAM_STT_MODEL = process.env.DEEPGRAM_STT_MODEL || 'nova-3';
 
 const publicDir = path.join(process.cwd(), 'public');
 
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '15mb' }));
 app.use(express.static(publicDir));
 
 const uploadAudio = multer({
@@ -21,11 +21,11 @@ const uploadAudio = multer({
 });
 
 function normalizeRoom(code) {
-  const cleaned = String(code || 'MOJO-ROOM')
+  const cleaned = String(code || 'MOJO-PITCH')
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9_-]/g, '');
-  return cleaned || 'MOJO-ROOM';
+  return cleaned || 'MOJO-PITCH';
 }
 
 app.post('/api/tts', async (req, res) => {
@@ -102,7 +102,7 @@ app.post('/api/transcribe', uploadAudio.single('audio'), async (req, res) => {
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 15 * 1024 * 1024 });
 
 let nextId = 1;
 const rooms = new Map();
@@ -111,7 +111,7 @@ function getRoom(roomCode) {
   if (!rooms.has(roomCode)) {
     rooms.set(roomCode, {
       clients: new Map(),
-      poses: {}
+      activeSpeakerId: null
     });
   }
   return rooms.get(roomCode);
@@ -124,20 +124,68 @@ function cleanupEmptyRoom(roomCode) {
   }
 }
 
-function broadcastRoomState(roomCode) {
+function getParticipantSummary(id, c) {
+  return {
+    id,
+    name: c.name,
+    role: c.role,
+    admitted: c.admitted,
+    poseCount: Object.keys(c.poses || {}).length,
+    clipCount: (c.clips || []).length
+  };
+}
+
+function broadcastRoomRoster(roomCode) {
   const room = rooms.get(roomCode);
   if (!room) return;
 
-  const waiting = [];
+  const roster = [];
   for (const [id, c] of room.clients.entries()) {
-    if (c.role === 'guest' && !c.admitted) {
-      waiting.push({ id, name: c.name || `Guest #${id}` });
+    if (c.role === 'guest') {
+      roster.push(getParticipantSummary(id, c));
     }
   }
 
   for (const [, c] of room.clients.entries()) {
-    if (c.role === 'host' && c.ws.readyState === 1) {
-      c.ws.send(JSON.stringify({ type: 'waiting-list', room: roomCode, waiting }));
+    if (c.ws.readyState === 1 && (c.role === 'host' || c.admitted)) {
+      c.ws.send(
+        JSON.stringify({
+          type: 'room-roster',
+          room: roomCode,
+          roster,
+          activeSpeakerId: room.activeSpeakerId
+        })
+      );
+    }
+  }
+}
+
+function broadcastActiveSpeaker(roomCode) {
+  const room = rooms.get(roomCode);
+  if (!room) return;
+
+  const speaker = room.activeSpeakerId ? room.clients.get(room.activeSpeakerId) : null;
+  const payload = speaker
+    ? {
+        type: 'active-speaker',
+        room: roomCode,
+        speaker: {
+          id: room.activeSpeakerId,
+          name: speaker.name,
+          poses: speaker.poses || {},
+          clips: speaker.clips || []
+        }
+      }
+    : {
+        type: 'active-speaker',
+        room: roomCode,
+        speaker: null
+      };
+
+  const encoded = JSON.stringify(payload);
+  for (const [, c] of room.clients.entries()) {
+    if (c.ws.readyState === 1 && (c.role === 'host' || c.admitted)) {
+      c.ws.send(encoded);
     }
   }
 }
@@ -151,7 +199,11 @@ wss.on('connection', (ws) => {
     const room = rooms.get(currentRoom);
     if (room) {
       room.clients.delete(id);
-      broadcastRoomState(currentRoom);
+      if (room.activeSpeakerId === id) {
+        room.activeSpeakerId = null;
+        broadcastActiveSpeaker(currentRoom);
+      }
+      broadcastRoomRoster(currentRoom);
       cleanupEmptyRoom(currentRoom);
     }
     currentRoom = null;
@@ -174,10 +226,13 @@ wss.on('connection', (ws) => {
         ws,
         role: 'host',
         admitted: true,
-        name: String(msg.name || '').trim() || 'Host'
+        name: String(msg.name || '').trim() || 'Host',
+        poses: {},
+        clips: []
       });
-      ws.send(JSON.stringify({ type: 'room-joined', room: roomCode, role: 'host' }));
-      broadcastRoomState(roomCode);
+      ws.send(JSON.stringify({ type: 'room-joined', id, room: roomCode, role: 'host' }));
+      broadcastRoomRoster(roomCode);
+      broadcastActiveSpeaker(roomCode);
       return;
     }
 
@@ -190,10 +245,12 @@ wss.on('connection', (ws) => {
         ws,
         role: 'guest',
         admitted: false,
-        name: String(msg.name || '').trim() || `Guest #${id}`
+        name: String(msg.name || '').trim() || `Pitcher #${id}`,
+        poses: msg.poses && typeof msg.poses === 'object' ? msg.poses : {},
+        clips: Array.isArray(msg.clips) ? msg.clips : []
       });
-      ws.send(JSON.stringify({ type: 'room-joined', room: roomCode, role: 'guest', admitted: false }));
-      broadcastRoomState(roomCode);
+      ws.send(JSON.stringify({ type: 'room-joined', id, room: roomCode, role: 'guest', admitted: false }));
+      broadcastRoomRoster(roomCode);
       return;
     }
 
@@ -203,35 +260,59 @@ wss.on('connection', (ws) => {
     const sender = room.clients.get(id);
     if (!sender) return;
 
+    // Guest pre-uploads poses & voice cues even while waiting before admission
+    if (msg.type === 'guest-upload-pack' && sender.role === 'guest') {
+      if (msg.poses && typeof msg.poses === 'object') {
+        sender.poses = msg.poses;
+      }
+      if (Array.isArray(msg.clips)) {
+        sender.clips = msg.clips;
+      }
+      ws.send(
+        JSON.stringify({
+          type: 'pack-ack',
+          poseCount: Object.keys(sender.poses).length,
+          clipCount: sender.clips.length
+        })
+      );
+      broadcastRoomRoster(currentRoom);
+      if (room.activeSpeakerId === id) {
+        broadcastActiveSpeaker(currentRoom);
+      }
+      return;
+    }
+
+    // Host admits guest and optionally puts them straight on stage
     if (msg.type === 'admit' && sender.role === 'host' && msg.targetId) {
-      const target = room.clients.get(String(msg.targetId));
+      const targetId = String(msg.targetId);
+      const target = room.clients.get(targetId);
       if (target && target.ws.readyState === 1) {
         target.admitted = true;
-        target.ws.send(
-          JSON.stringify({
-            type: 'admitted',
-            room: currentRoom,
-            poses: room.poses
-          })
-        );
-      }
-      broadcastRoomState(currentRoom);
-      return;
-    }
-
-    if (msg.type === 'sync-poses' && sender.role === 'host' && msg.poses && typeof msg.poses === 'object') {
-      room.poses = msg.poses;
-      for (const [peerId, c] of room.clients.entries()) {
-        if (peerId !== id && c.admitted && c.ws.readyState === 1) {
-          c.ws.send(JSON.stringify({ type: 'sync-poses', poses: room.poses }));
+        target.ws.send(JSON.stringify({ type: 'admitted', room: currentRoom }));
+        if (!room.activeSpeakerId || msg.makeSpeaker) {
+          room.activeSpeakerId = targetId;
         }
       }
+      broadcastRoomRoster(currentRoom);
+      broadcastActiveSpeaker(currentRoom);
       return;
     }
 
-    for (const [peerId, c] of room.clients.entries()) {
-      if (peerId !== id && c.admitted && c.ws.readyState === 1) {
-        c.ws.send(JSON.stringify({ ...msg, room: currentRoom, from: id }));
+    // Host switches who is currently speaking on the main stage
+    if (msg.type === 'set-speaker' && sender.role === 'host') {
+      const targetId = msg.targetId ? String(msg.targetId) : null;
+      room.activeSpeakerId = targetId && room.clients.has(targetId) ? targetId : null;
+      broadcastRoomRoster(currentRoom);
+      broadcastActiveSpeaker(currentRoom);
+      return;
+    }
+
+    // Broadcast live speech or cue playback to admitted participants + host
+    if (sender.role === 'host' || sender.admitted) {
+      for (const [peerId, c] of room.clients.entries()) {
+        if (peerId !== id && (c.role === 'host' || c.admitted) && c.ws.readyState === 1) {
+          c.ws.send(JSON.stringify({ ...msg, room: currentRoom, from: id, fromName: sender.name }));
+        }
       }
     }
   });
