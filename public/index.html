@@ -3,71 +3,150 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mojo Pitch Room</title>
+  <title>Mojo — Live Video Pitch Room</title>
   <style>
     * { box-sizing: border-box; }
     body {
-      font-family: system-ui, -apple-system, Arial, sans-serif;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       margin: 0;
-      padding: 16px;
-      background: #0f172a;
+      background: #0b0f19;
       color: #f8fafc;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
     }
     header {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
-      margin-bottom: 16px;
+      gap: 10px;
+      padding: 12px 18px;
+      background: #111827;
+      border-bottom: 1px solid #1f2937;
     }
-    h2 { margin: 0; font-size: 1.25rem; }
-    .header-actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 10px #10b981;
     }
-    .badge {
-      background: #1e293b;
-      border: 1px solid #334155;
+    h2 { margin: 0; font-size: 1.1rem; font-weight: 700; }
+    .header-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill {
+      background: #1f2937;
+      border: 1px solid #374151;
       padding: 6px 12px;
       border-radius: 999px;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       color: #93c5fd;
     }
-    .grid {
+    .invite-banner {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      padding: 4px 8px 4px 12px;
+      border-radius: 10px;
+      font-size: 0.8rem;
+    }
+    .invite-banner.active { display: flex; }
+    .invite-url {
+      color: #6ee7b7;
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .workspace {
+      flex: 1;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 16px;
+      grid-template-columns: 1fr 360px;
+      gap: 14px;
+      padding: 14px 14px 86px;
+    }
+    @media (max-width: 960px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+    .stage-column { display: flex; flex-direction: column; gap: 14px; }
+    .video-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .video-tile {
+      position: relative;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      overflow: hidden;
+      min-height: 230px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .video-tile video {
+      width: 100%;
+      height: 100%;
+      max-height: 340px;
+      object-fit: cover;
+      background: #030712;
+    }
+    .tile-label {
+      position: absolute;
+      left: 10px;
+      bottom: 10px;
+      background: rgba(3, 7, 18, 0.78);
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      color: #f8fafc;
+    }
+    .tile-empty {
+      color: #9ca3af;
+      font-size: 0.88rem;
+      text-align: center;
+      padding: 18px;
     }
     .card {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 16px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      padding: 14px;
     }
-    .card h3 { margin-top: 0; font-size: 1rem; color: #e2e8f0; }
-    video, img {
+    .card h3 { margin: 0 0 10px; font-size: 0.98rem; color: #f3f4f6; }
+    .avatar-stage-wrap {
+      display: grid;
+      grid-template-columns: 190px 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 640px) {
+      .avatar-stage-wrap { grid-template-columns: 1fr; }
+    }
+    .avatar-box img {
       width: 100%;
-      max-height: 250px;
+      height: 170px;
       object-fit: cover;
       border-radius: 10px;
-      background: #020617;
+      background: #030712;
     }
-    img.empty-stage { display: none; }
+    .avatar-box img.empty-stage { display: none; }
     .stage-placeholder {
-      height: 200px;
+      height: 170px;
       border-radius: 10px;
-      background: #020617;
-      border: 1px dashed #334155;
+      background: #030712;
+      border: 1px dashed #374151;
       display: flex;
       align-items: center;
       justify-content: center;
       text-align: center;
-      padding: 16px;
-      color: #94a3b8;
-      font-size: 0.9rem;
+      padding: 12px;
+      color: #9ca3af;
+      font-size: 0.82rem;
     }
     .stage-placeholder.hidden { display: none; }
     button {
@@ -78,66 +157,72 @@
       border-radius: 8px;
       cursor: pointer;
       font-weight: 600;
-      margin: 4px 4px 4px 0;
+      font-size: 0.85rem;
+      margin: 3px 4px 3px 0;
     }
     button:hover:not(:disabled) { background: #3b82f6; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.cue { background: #0d9488; }
     button.cue:hover { background: #14b8a6; }
     button.danger { background: #dc2626; }
-    button.secondary {
-      background: #334155;
-      margin: 0;
-      padding: 7px 11px;
-      font-size: 0.85rem;
-    }
-    button.secondary:hover:not(:disabled) { background: #475569; }
-    label {
-      display: block;
-      font-size: 0.82rem;
-      color: #94a3b8;
-      margin-bottom: 4px;
-    }
+    button.danger:hover { background: #ef4444; }
+    button.secondary { background: #374151; }
+    button.secondary:hover:not(:disabled) { background: #4b5563; }
     input {
-      padding: 9px 10px;
+      padding: 9px 11px;
       border-radius: 8px;
-      border: 1px solid #475569;
-      background: #0f172a;
+      border: 1px solid #374155;
+      background: #030712;
       color: #fff;
       width: 100%;
       margin-bottom: 8px;
+      font-size: 0.9rem;
     }
+    label { display: block; font-size: 0.8rem; color: #9ca3af; margin-bottom: 4px; }
     .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-    .row input { margin-bottom: 0; flex: 1; min-width: 180px; }
+    .row input { margin-bottom: 0; flex: 1; min-width: 160px; }
+    .participant-row {
+      background: #030712;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 8px;
+    }
+    .participant-meta { font-size: 0.8rem; color: #9ca3af; margin: 4px 0 8px; }
     .log {
-      font-family: monospace;
-      font-size: 12px;
-      background: #020617;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      background: #030712;
       padding: 10px;
       border-radius: 8px;
       max-height: 150px;
       overflow-y: auto;
       margin-top: 10px;
-      color: #94a3b8;
+      color: #9ca3af;
     }
-    .participant-row {
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 10px;
-      padding: 10px;
-      margin-bottom: 8px;
+    .zoom-dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #111827;
+      border-top: 1px solid #1f2937;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      z-index: 40;
     }
-    .participant-meta {
-      font-size: 0.82rem;
-      color: #94a3b8;
-      margin: 4px 0 8px;
-    }
+    .zoom-dock button { margin: 0; padding: 10px 14px; border-radius: 10px; }
+    .zoom-dock button.off { background: #dc2626; }
     .guest-only { display: none; }
     body.is-guest .guest-only { display: block; }
     .lobby-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(2, 6, 23, 0.88);
+      background: rgba(3, 7, 18, 0.92);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -148,24 +233,34 @@
     .lobby-card {
       width: 100%;
       max-width: 440px;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 14px;
-      padding: 20px;
+      background: #111827;
+      border: 1px solid #374151;
+      border-radius: 16px;
+      padding: 24px;
     }
-    .lobby-card h3 { margin: 0 0 6px; font-size: 1.15rem; }
-    .lobby-card p { margin: 0 0 14px; font-size: 0.9rem; color: #cbd5e1; }
-    .lobby-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
-    .lobby-actions button { margin: 0; padding: 11px 12px; }
-    button.join-btn { background: #0d9488; }
-    button.join-btn:hover:not(:disabled) { background: #14b8a6; }
+    .lobby-card h3 { margin: 0 0 6px; font-size: 1.25rem; }
+    .lobby-card p { margin: 0 0 16px; font-size: 0.9rem; color: #9ca3af; }
+    .lobby-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .lobby-actions button { margin: 0; padding: 12px; font-size: 0.92rem; }
   </style>
   <script>
-    window.enterMojoRoom = function (chosenRole) {
+    window.enterMojoMeeting = function (chosenRole) {
       const isHost = chosenRole === 'host';
       const roomInput = document.getElementById('roomCodeInput');
-      const rawRoom = roomInput ? roomInput.value : 'MOJO-PITCH';
-      const roomCode = (rawRoom || 'MOJO-PITCH').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'MOJO-PITCH';
+      let roomCode = (roomInput ? roomInput.value : '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (!roomCode) {
+        roomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+        if (roomInput) roomInput.value = roomCode;
+      }
+
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', roomCode);
+      window.history.replaceState({}, '', url.toString());
 
       const modal = document.getElementById('lobbyModal');
       if (modal) {
@@ -176,19 +271,23 @@
       document.body.classList.toggle('is-host', isHost);
       document.body.classList.toggle('is-guest', !isHost);
 
-      const statusEl = document.getElementById('status');
-      const cacheStatus = document.getElementById('cacheStatus');
-      if (statusEl) {
-        statusEl.textContent = isHost ? `HOST (${roomCode})` : `PITCHER (${roomCode} · Pre-Syncing)`;
-      }
-      if (cacheStatus) {
-        cacheStatus.textContent = isHost
-          ? `Host room ${roomCode} active. Waiting for pitchers to upload packs and join.`
-          : `Connected to ${roomCode}. Capture your face & cues now—they auto-send to the host while you wait.`;
+      const inviteBanner = document.getElementById('inviteBanner');
+      const inviteUrlText = document.getElementById('inviteUrlText');
+      const shareUrl = `${window.location.origin}/?room=${encodeURIComponent(roomCode)}`;
+      if (inviteBanner && inviteUrlText) {
+        inviteUrlText.textContent = shareUrl;
+        inviteBanner.classList.add('active');
       }
 
-      if (window.__mojoApplyRoomRole) {
-        window.__mojoApplyRoomRole(isHost ? 'host' : 'guest', roomCode);
+      const statusEl = document.getElementById('status');
+      if (statusEl) {
+        statusEl.textContent = isHost
+          ? `HOST · Room ${roomCode}`
+          : `PITCHER · Room ${roomCode} (Waiting)`;
+      }
+
+      if (window.__mojoStartMeeting) {
+        window.__mojoStartMeeting(isHost ? 'host' : 'guest', roomCode);
       }
     };
   </script>
@@ -196,99 +295,135 @@
 <body>
   <div id="lobbyModal" class="lobby-backdrop">
     <div class="lobby-card">
-      <h3>Mojo Pitch Room Entry</h3>
-      <p>Hosts moderate the room; Pitchers (Guests) pre-upload their face & voice cues before their turn.</p>
-      <label for="roomCodeInput">Room Code</label>
-      <input id="roomCodeInput" type="text" value="MOJO-PITCH" placeholder="e.g. PITCH-01" />
+      <h3>Mojo Live Pitch Room</h3>
+      <p>Start a live video meeting as Host or join via a room link as a Pitcher.</p>
+
       <label for="displayNameInput">Your Name</label>
-      <input id="displayNameInput" type="text" placeholder="e.g. Khumbo (Pitcher) or Host" />
+      <input id="displayNameInput" type="text" placeholder="e.g. Host or Pitcher Name" />
+
+      <label for="roomCodeInput">Room Code (blank auto-generates for Host)</label>
+      <input id="roomCodeInput" type="text" placeholder="e.g. PITCH-01" />
+
       <div class="lobby-actions">
-        <button id="hostEntryBtn" type="button" onclick="window.enterMojoRoom('host')">Host Room</button>
-        <button id="joinEntryBtn" type="button" class="join-btn" onclick="window.enterMojoRoom('guest')">Join as Pitcher</button>
+        <button id="hostEntryBtn" type="button" onclick="window.enterMojoMeeting('host')">New Meeting (Host)</button>
+        <button id="joinEntryBtn" type="button" class="cue" onclick="window.enterMojoMeeting('guest')">Join Meeting</button>
       </div>
     </div>
   </div>
 
   <header>
-    <h2>Mojo — Low-Bandwidth Pitch Room</h2>
-    <div class="header-actions">
-      <div id="status" class="badge">Choose Host or Pitcher...</div>
-      <button id="switchRoleBtn" type="button" class="secondary">Switch Room / Role</button>
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <h2>Mojo Pitch Room</h2>
+    </div>
+    <div class="header-right">
+      <div id="inviteBanner" class="invite-banner">
+        <span id="inviteUrlText" class="invite-url"></span>
+        <button id="headerCopyBtn" type="button" class="cue" style="margin:0; padding:5px 10px; font-size:0.78rem;">Copy Link</button>
+      </div>
+      <div id="status" class="pill">Not in meeting</div>
     </div>
   </header>
 
-  <div class="grid">
-    <div class="card">
-      <h3 id="stageTitle">Live Stage (Active Pitcher)</h3>
-      <div id="stagePlaceholder" class="stage-placeholder">
-        Blank stage. Waiting for a pitcher's face pack to go live.
-      </div>
-      <img id="faceStage" class="empty-stage" alt="Active presenter face" />
-      <div id="cacheStatus" style="margin-top:8px; font-size:13px; color:#cbd5e1;">
-        Select Host or Join as Pitcher to enter a room.
-      </div>
-
-      <h4 style="margin:14px 0 6px; font-size:0.9rem; color:#94a3b8;">Active Pitcher Cue Cards</h4>
-      <div id="cueList">No cues loaded on stage yet.</div>
-
-      <h4 style="margin:14px 0 6px; font-size:0.9rem; color:#94a3b8;">Low-Bandwidth Q&A Fallback (Avatar TTS)</h4>
-      <div class="row">
-        <input id="sayInput" type="text" placeholder="Type answer to speak via active avatar..." />
-        <button id="sayBtn" type="button">Speak</button>
-        <button id="sttBtn" type="button" class="secondary">Mic STT</button>
-      </div>
-      <div id="sttStatus" style="margin-top:6px; font-size:12px; color:#93c5fd;"></div>
-    </div>
-
-    <div class="card guest-only">
-      <h3>Pitcher Prep Studio (Auto-Sends to Host)</h3>
-      <p style="margin:0 0 10px; font-size:0.85rem; color:#cbd5e1;">
-        Record today's face poses and voice cues now—even before the host admits you. They transmit ahead of your turn.
-      </p>
-
-      <div style="margin-bottom:12px;">
-        <input id="clipNameInput" type="text" placeholder="Cue name (e.g. 1-hook, 2-problem, 3-ask)" />
-        <button id="recBtn" type="button">Record Voice Cue</button>
-        <button id="stopRecBtn" type="button" class="danger" disabled>Stop & Send to Host</button>
-      </div>
-      <div id="myCueList" style="margin-bottom:12px; font-size:0.85rem; color:#93c5fd;">
-        Your queued cues: 0
+  <main class="workspace">
+    <div class="stage-column">
+      <div class="video-grid" id="videoGrid">
+        <div class="video-tile" id="localTile">
+          <video id="localVideo" autoplay playsinline muted></video>
+          <div class="tile-label" id="localLabel">Your Camera</div>
+        </div>
+        <div class="video-tile" id="remoteWaitingTile">
+          <div class="tile-empty">
+            Copy and send the invite link to bring the other participant into live video.
+          </div>
+        </div>
       </div>
 
-      <video id="cam" autoplay playsinline muted></video>
-      <div style="margin-top:6px;">
-        <button id="startCamBtn" type="button">Start Camera</button>
-        <button id="autoCaptureBtn" type="button">Capture & Send 7 Poses</button>
-        <button id="clearFaceBtn" type="button" class="secondary">Clear My Pack</button>
-      </div>
-      <div id="capturePrompt" style="margin-top:6px; font-size:13px; color:#93c5fd;">
-        Capture 7 poses in today's outfit; they sync to the host automatically.
+      <div class="card">
+        <h3 id="stageTitle">Low-Bandwidth Avatar Stage (Active Pitcher)</h3>
+        <div class="avatar-stage-wrap">
+          <div class="avatar-box">
+            <div id="stagePlaceholder" class="stage-placeholder">
+              No active pitcher avatar yet.
+            </div>
+            <img id="faceStage" class="empty-stage" alt="Active presenter avatar" />
+          </div>
+          <div>
+            <div id="cacheStatus" style="font-size:0.85rem; color:#cbd5e1; margin-bottom:10px;">
+              Pitchers can pre-upload poses & cues before admission; if network drops, cues and TTS play here.
+            </div>
+            <div style="font-size:0.8rem; color:#9ca3af; margin-bottom:4px;">Active Pitcher Cue Cards</div>
+            <div id="cueList" style="margin-bottom:12px;">No cues loaded yet.</div>
+
+            <div style="font-size:0.8rem; color:#9ca3af; margin-bottom:4px;">Live Q&A (Nova-3 STT + Aura-2 TTS)</div>
+            <div class="row">
+              <input id="sayInput" type="text" placeholder="Type answer or click Mic STT to speak..." />
+              <button id="sayBtn" type="button">Speak</button>
+              <button id="sttBtn" type="button" class="secondary">Mic STT</button>
+            </div>
+            <div id="sttStatus" style="margin-top:6px; font-size:0.78rem; color:#93c5fd;"></div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="card">
-      <h3>Room Roster & Stage Control</h3>
-      <div id="waitingList">No pitchers in room yet.</div>
-      <div class="log" id="logBox"></div>
+    <div style="display:flex; flex-direction:column; gap:14px;">
+      <div class="card">
+        <h3>Participants & Waiting Room</h3>
+        <div id="waitingList">No participants in room yet.</div>
+        <div class="log" id="logBox"></div>
+      </div>
+
+      <div class="card guest-only">
+        <h3>Pitcher Prep Studio (Pre-Syncs to Host)</h3>
+        <p style="margin:0 0 10px; font-size:0.82rem; color:#9ca3af;">
+          Capture today's 7 face poses and voice cues now—even before admission—so the host already has them.
+        </p>
+
+        <input id="clipNameInput" type="text" placeholder="Cue name (e.g. 1-hook, 2-problem)" />
+        <button id="recBtn" type="button">Record Cue</button>
+        <button id="stopRecBtn" type="button" class="danger" disabled>Stop & Send</button>
+        <div id="myCueList" style="margin:8px 0 12px; font-size:0.82rem; color:#93c5fd;">
+          Your queued cues: 0
+        </div>
+
+        <video id="prepCam" autoplay playsinline muted style="width:100%; max-height:170px; border-radius:10px; background:#030712;"></video>
+        <div style="margin-top:6px;">
+          <button id="autoCaptureBtn" type="button">Capture & Send 7 Poses</button>
+          <button id="clearFaceBtn" type="button" class="secondary">Clear Pack</button>
+        </div>
+        <div id="capturePrompt" style="margin-top:6px; font-size:0.8rem; color:#93c5fd;">
+          Captures 7 daily poses and sends them to the host automatically.
+        </div>
+      </div>
     </div>
+  </main>
+
+  <div class="zoom-dock">
+    <button id="toggleMicBtn" type="button" class="secondary">Mute</button>
+    <button id="toggleCamBtn" type="button" class="secondary">Stop Video</button>
+    <button id="toggleAvatarBtn" type="button" class="secondary">Avatar Mode: Off</button>
+    <button id="copyInviteBtn" type="button">Copy Invite Link</button>
+    <button id="leaveBtn" type="button" class="danger">Leave Meeting</button>
   </div>
 
   <script>
     const params = new URLSearchParams(location.search);
-    const initialRole = params.get('role') === 'host' ? 'host' : null;
-    const initialRoom = (params.get('room') || 'MOJO-PITCH').trim().toUpperCase();
+    const urlRoom = (params.get('room') || '').trim().toUpperCase();
 
-    let role = initialRole;
-    let roomCode = initialRoom;
-    let hasEntered = Boolean(initialRole);
+    let role = null;
+    let roomCode = urlRoom || '';
+    let hasEntered = false;
     let myId = null;
-    let isAdmitted = initialRole === 'host';
 
-    // Pitcher's own local pack (only exists when role === 'guest')
+    let localStream = null;
+    let micEnabled = true;
+    let camEnabled = true;
+    let avatarMode = false;
+    const peerConnections = new Map();
+
     let myPoses = {};
     let myClips = [];
-
-    // Active stage pack (controlled by Host selecting the active speaker)
     let activeSpeaker = null;
     let stagePoses = {};
     let stageClips = [];
@@ -300,33 +435,43 @@
     let sttChunks = [];
     let isRecordingStt = false;
 
+    const ICE_CONFIG = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
     const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${wsProtocol}//${location.host}`);
 
-    const lobbyModal = document.getElementById('lobbyModal');
-    const switchRoleBtn = document.getElementById('switchRoleBtn');
     const roomCodeInput = document.getElementById('roomCodeInput');
     const displayNameInput = document.getElementById('displayNameInput');
-
-    const logBox = document.getElementById('logBox');
     const statusEl = document.getElementById('status');
-    const stageTitle = document.getElementById('stageTitle');
-    const capturePrompt = document.getElementById('capturePrompt');
-    const cacheStatus = document.getElementById('cacheStatus');
+    const logBox = document.getElementById('logBox');
     const waitingListEl = document.getElementById('waitingList');
-    const cueListEl = document.getElementById('cueList');
-    const myCueListEl = document.getElementById('myCueList');
+    const videoGrid = document.getElementById('videoGrid');
+    const localVideo = document.getElementById('localVideo');
+    const localLabel = document.getElementById('localLabel');
+    const remoteWaitingTile = document.getElementById('remoteWaitingTile');
+    const prepCam = document.getElementById('prepCam');
+
+    const stageTitle = document.getElementById('stageTitle');
     const faceStage = document.getElementById('faceStage');
     const stagePlaceholder = document.getElementById('stagePlaceholder');
-    const camVideo = document.getElementById('cam');
+    const cacheStatus = document.getElementById('cacheStatus');
+    const cueListEl = document.getElementById('cueList');
+    const myCueListEl = document.getElementById('myCueList');
+    const capturePrompt = document.getElementById('capturePrompt');
     const sttBtn = document.getElementById('sttBtn');
     const sttStatus = document.getElementById('sttStatus');
-
     const recBtn = document.getElementById('recBtn');
     const stopRecBtn = document.getElementById('stopRecBtn');
     const clipNameInput = document.getElementById('clipNameInput');
 
-    if (roomCodeInput) roomCodeInput.value = initialRoom;
+    if (urlRoom && roomCodeInput) {
+      roomCodeInput.value = urlRoom;
+    }
 
     const POSES = [
       { key: 'neutral.jpg', label: 'Calm face (mouth closed)' },
@@ -337,7 +482,6 @@
       { key: 'vowel-o.jpg', label: 'Say "OH" (O)' },
       { key: 'vowel-u.jpg', label: 'Say "OO" (U)' }
     ];
-
     const MOUTH_KEYS = ['closed.jpg', 'vowel-a.jpg', 'vowel-e.jpg', 'vowel-i.jpg', 'vowel-o.jpg', 'vowel-u.jpg'];
 
     function log(text) {
@@ -352,19 +496,108 @@
       }
     }
 
-    function resetSessionState() {
-      stopMouthCycle();
-      myPoses = {};
-      myClips = [];
-      activeSpeaker = null;
-      stagePoses = {};
-      stageClips = [];
-      isAdmitted = false;
-      renderStageCues();
-      renderMyCueSummary();
-      setFaceByKey('neutral.jpg');
-      stageTitle.textContent = 'Live Stage (Active Pitcher)';
-      waitingListEl.textContent = 'No pitchers in room yet.';
+    async function ensureLocalMedia() {
+      if (localStream) {
+        localVideo.srcObject = localStream;
+        if (prepCam) prepCam.srcObject = localStream;
+        return localStream;
+      }
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        localVideo.srcObject = localStream;
+        if (prepCam) prepCam.srcObject = localStream;
+        const name = displayNameInput.value.trim() || (role === 'host' ? 'Host' : 'Pitcher');
+        localLabel.textContent = `${name} (Camera Live)`;
+        return localStream;
+      } catch {
+        log('Camera/mic permission not granted yet; audio/avatar mode remains available.');
+        return null;
+      }
+    }
+
+    function createPeerConnection(peerId, peerName) {
+      if (peerConnections.has(peerId)) return peerConnections.get(peerId);
+
+      const pc = new RTCPeerConnection(ICE_CONFIG);
+      peerConnections.set(peerId, pc);
+
+      if (localStream) {
+        localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+      }
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          sendSocketMessage({
+            type: 'webrtc-ice',
+            targetId: peerId,
+            candidate: event.candidate
+          });
+        }
+      };
+
+      pc.ontrack = (event) => {
+        if (remoteWaitingTile) remoteWaitingTile.style.display = 'none';
+        let tile = document.getElementById(`peer-tile-${peerId}`);
+        if (!tile) {
+          tile = document.createElement('div');
+          tile.className = 'video-tile';
+          tile.id = `peer-tile-${peerId}`;
+
+          const vid = document.createElement('video');
+          vid.autoplay = true;
+          vid.playsInline = true;
+          vid.id = `peer-video-${peerId}`;
+
+          const lbl = document.createElement('div');
+          lbl.className = 'tile-label';
+          lbl.textContent = peerName || `Participant #${peerId}`;
+
+          tile.appendChild(vid);
+          tile.appendChild(lbl);
+          videoGrid.appendChild(tile);
+        }
+        const vidEl = document.getElementById(`peer-video-${peerId}`);
+        if (vidEl && event.streams && event.streams[0]) {
+          vidEl.srcObject = event.streams[0];
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (
+          pc.connectionState === 'disconnected' ||
+          pc.connectionState === 'failed' ||
+          pc.connectionState === 'closed'
+        ) {
+          removePeerTile(peerId);
+        }
+      };
+
+      return pc;
+    }
+
+    function removePeerTile(peerId) {
+      const pc = peerConnections.get(peerId);
+      if (pc) {
+        pc.close();
+        peerConnections.delete(peerId);
+      }
+      const tile = document.getElementById(`peer-tile-${peerId}`);
+      if (tile) tile.remove();
+      if (peerConnections.size === 0 && remoteWaitingTile) {
+        remoteWaitingTile.style.display = 'flex';
+      }
+    }
+
+    async function callPeer(peerId, peerName) {
+      await ensureLocalMedia();
+      const pc = createPeerConnection(peerId, peerName);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendSocketMessage({
+        type: 'webrtc-offer',
+        targetId: peerId,
+        offer
+      });
     }
 
     function syncRoleWithServer() {
@@ -383,31 +616,83 @@
       }
     }
 
-    window.__mojoApplyRoomRole = function (nextRole, nextRoom) {
-      resetSessionState();
+    window.__mojoStartMeeting = async function (nextRole, nextRoom) {
       role = nextRole;
       roomCode = nextRoom;
       hasEntered = true;
-      isAdmitted = role === 'host';
+      await ensureLocalMedia();
       syncRoleWithServer();
     };
 
-    switchRoleBtn.onclick = () => {
-      if (lobbyModal) {
-        lobbyModal.classList.remove('hidden');
-        lobbyModal.style.display = 'flex';
+    async function copyInviteLink(btnEl) {
+      const code = roomCode || (roomCodeInput ? roomCodeInput.value.trim().toUpperCase() : '') || 'MOJO-PITCH';
+      const inviteUrl = `${location.origin}/?room=${encodeURIComponent(code)}`;
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        if (btnEl) {
+          const prev = btnEl.textContent;
+          btnEl.textContent = 'Copied!';
+          setTimeout(() => (btnEl.textContent = prev), 2000);
+        }
+        log(`Invite link copied: ${inviteUrl}`);
+      } catch {
+        prompt('Copy and share this meeting link:', inviteUrl);
       }
+    }
+
+    document.getElementById('copyInviteBtn').onclick = function () {
+      copyInviteLink(this);
+    };
+    document.getElementById('headerCopyBtn').onclick = function () {
+      copyInviteLink(this);
     };
 
-    if (initialRole === 'host') {
-      if (lobbyModal) {
-        lobbyModal.classList.add('hidden');
-        lobbyModal.style.display = 'none';
+    document.getElementById('toggleMicBtn').onclick = function () {
+      if (!localStream) return;
+      micEnabled = !micEnabled;
+      localStream.getAudioTracks().forEach((t) => (t.enabled = micEnabled));
+      this.textContent = micEnabled ? 'Mute' : 'Unmute';
+      this.classList.toggle('off', !micEnabled);
+    };
+
+    document.getElementById('toggleCamBtn').onclick = function () {
+      if (!localStream) return;
+      camEnabled = !camEnabled;
+      localStream.getVideoTracks().forEach((t) => (t.enabled = camEnabled));
+      this.textContent = camEnabled ? 'Stop Video' : 'Start Video';
+      this.classList.toggle('off', !camEnabled);
+      const name = displayNameInput.value.trim() || (role === 'host' ? 'Host' : 'Pitcher');
+      localLabel.textContent = camEnabled ? `${name} (Camera Live)` : `${name} (Camera Off)`;
+    };
+
+    document.getElementById('toggleAvatarBtn').onclick = function () {
+      avatarMode = !avatarMode;
+      this.textContent = avatarMode ? 'Avatar Mode: ON' : 'Avatar Mode: Off';
+      this.classList.toggle('cue', avatarMode);
+      if (localStream) {
+        localStream.getVideoTracks().forEach((t) => (t.enabled = !avatarMode && camEnabled));
       }
-      document.body.classList.add('is-host');
-      statusEl.textContent = `HOST (${roomCode})`;
-      cacheStatus.textContent = `Host room ${roomCode} active. Waiting for pitchers to upload packs and join.`;
-    }
+      sendSocketMessage({ type: 'toggle-avatar-mode', avatarMode });
+      log(avatarMode ? 'Low-bandwidth avatar mode enabled.' : 'Live camera enabled.');
+    };
+
+    document.getElementById('leaveBtn').onclick = () => {
+      for (const peerId of Array.from(peerConnections.keys())) {
+        removePeerTile(peerId);
+      }
+      if (localStream) {
+        localStream.getTracks().forEach((t) => t.stop());
+        localStream = null;
+      }
+      hasEntered = false;
+      role = null;
+      const modal = document.getElementById('lobbyModal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        modal.style.display = 'flex';
+      }
+      statusEl.textContent = 'Not in meeting';
+    };
 
     function getRestPoseSrc() {
       return stagePoses['neutral.jpg'] || Object.values(stagePoses)[0] || '';
@@ -445,7 +730,6 @@
       stopMouthCycle();
       const frames = getMouthFramesSrc();
       if (!frames.length) return null;
-
       let idx = 0;
       faceStage.src = frames[0];
       faceStage.classList.remove('empty-stage');
@@ -469,16 +753,14 @@
     }
 
     function renderMyCueSummary() {
-      if (!myClips.length) {
-        myCueListEl.textContent = 'Your queued cues: 0';
-        return;
-      }
-      myCueListEl.textContent = `Your queued cues (${myClips.length}): ${myClips.map((c) => c.name).join(', ')}`;
+      myCueListEl.textContent = myClips.length
+        ? `Your queued cues (${myClips.length}): ${myClips.map((c) => c.name).join(', ')}`
+        : 'Your queued cues: 0';
     }
 
     function renderStageCues() {
       if (!stageClips.length) {
-        cueListEl.textContent = 'No cues loaded on stage yet.';
+        cueListEl.textContent = 'No cues loaded yet.';
         return;
       }
       cueListEl.innerHTML = '';
@@ -536,7 +818,7 @@
           return;
         }
       } catch {
-        // Fallback below on weak connection
+        // Fallback below
       }
 
       const fallbackStop = startMouthCycle(approxMs);
@@ -583,128 +865,18 @@
       cueRecorder.start();
       recBtn.disabled = true;
       stopRecBtn.disabled = false;
-      log('Recording voice cue...');
     };
 
     stopRecBtn.onclick = () => {
-      if (cueRecorder && cueRecorder.state !== 'inactive') {
-        cueRecorder.stop();
-      }
+      if (cueRecorder && cueRecorder.state !== 'inactive') cueRecorder.stop();
       recBtn.disabled = false;
       stopRecBtn.disabled = true;
     };
 
-    ws.onopen = () => {
-      syncRoleWithServer();
-    };
-
-    ws.onmessage = (event) => {
-      const msg = JSON.parse(event.data);
-
-      if (msg.type === 'room-joined') {
-        myId = msg.id;
-      }
-
-      if (msg.type === 'pack-ack') {
-        log(`Host received your pack (${msg.poseCount} poses, ${msg.clipCount} cues).`);
-      }
-
-      if (msg.type === 'room-roster') {
-        if (!msg.roster || !msg.roster.length) {
-          waitingListEl.textContent = `No pitchers in ${roomCode} yet.`;
-          return;
-        }
-        waitingListEl.innerHTML = '';
-        msg.roster.forEach((p) => {
-          const row = document.createElement('div');
-          row.className = 'participant-row';
-
-          const isCurrentSpeaker = msg.activeSpeakerId === p.id;
-          const title = document.createElement('div');
-          title.innerHTML = `<strong>${p.name}</strong> ${isCurrentSpeaker ? '· 🎙️ ON STAGE' : p.admitted ? '· In Room' : '· Waiting'}`;
-
-          const meta = document.createElement('div');
-          meta.className = 'participant-meta';
-          meta.textContent = `Pre-loaded: ${p.poseCount}/7 poses · ${p.clipCount} voice cues`;
-
-          row.appendChild(title);
-          row.appendChild(meta);
-
-          if (role === 'host') {
-            if (!p.admitted) {
-              const admitBtn = document.createElement('button');
-              admitBtn.textContent = 'Admit & Put on Stage';
-              admitBtn.onclick = () => {
-                sendSocketMessage({ type: 'admit', targetId: p.id, makeSpeaker: true });
-              };
-              row.appendChild(admitBtn);
-            } else if (!isCurrentSpeaker) {
-              const stageBtn = document.createElement('button');
-              stageBtn.className = 'cue';
-              stageBtn.textContent = 'Switch Stage to Pitcher';
-              stageBtn.onclick = () => {
-                sendSocketMessage({ type: 'set-speaker', targetId: p.id });
-              };
-              row.appendChild(stageBtn);
-            }
-          }
-
-          waitingListEl.appendChild(row);
-        });
-      }
-
-      if (msg.type === 'admitted') {
-        isAdmitted = true;
-        statusEl.textContent = `LIVE IN ROOM (${roomCode})`;
-        cacheStatus.textContent = `Admitted to ${roomCode}. Waiting for host to put a pitcher on stage...`;
-        log(`Admitted to room ${roomCode}`);
-      }
-
-      if (msg.type === 'active-speaker') {
-        activeSpeaker = msg.speaker;
-        if (!activeSpeaker) {
-          stagePoses = {};
-          stageClips = [];
-          stageTitle.textContent = 'Live Stage (No Active Pitcher)';
-          cacheStatus.textContent = 'Stage is currently blank.';
-          renderStageCues();
-          setFaceByKey('neutral.jpg');
-          return;
-        }
-
-        stagePoses = activeSpeaker.poses || {};
-        stageClips = activeSpeaker.clips || [];
-        stageTitle.textContent = `Live Stage — ${activeSpeaker.name}`;
-        const poseCount = Object.keys(stagePoses).length;
-        cacheStatus.textContent = `${activeSpeaker.name} is on stage (${poseCount}/7 poses, ${stageClips.length} pre-loaded cues).`;
-        renderStageCues();
-        setFaceByKey('neutral.jpg');
-        log(`Stage switched to ${activeSpeaker.name}`);
-      }
-
-      if (msg.type === 'speak-text') {
-        log(`${msg.fromName || 'Speaker'} (TTS): "${msg.text}"`);
-        speakWithMouth(msg.text);
-      }
-
-      if (msg.type === 'play-cue-index' && typeof msg.index === 'number') {
-        const clip = stageClips[msg.index];
-        if (clip) {
-          log(`Playing ${activeSpeaker?.name || 'pitcher'} cue: ${clip.name}`);
-          playAudioDataUrl(clip.dataUrl);
-        }
-      }
-    };
-
-    document.getElementById('startCamBtn').onclick = async () => {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      camVideo.srcObject = stream;
-      capturePrompt.textContent = 'Camera ready. Click "Capture & Send 7 Poses".';
-    };
-
     document.getElementById('autoCaptureBtn').onclick = async () => {
-      if (!camVideo.srcObject) {
-        capturePrompt.textContent = 'Start your camera first!';
+      const stream = await ensureLocalMedia();
+      if (!stream) {
+        capturePrompt.textContent = 'Camera unavailable.';
         return;
       }
       const canvas = document.createElement('canvas');
@@ -715,14 +887,14 @@
       for (const pose of POSES) {
         capturePrompt.textContent = `Pose now: ${pose.label} (snapping in 2s...)`;
         await new Promise((r) => setTimeout(r, 2000));
-        ctx.drawImage(camVideo, 0, 0, canvas.width, canvas.height);
+        ctx.drawImage(prepCam || localVideo, 0, 0, canvas.width, canvas.height);
         const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.6));
         myPoses[pose.key] = await blobToDataUrl(blob);
-        log(`Captured ${pose.key}`);
       }
 
       transmitGuestPack();
-      capturePrompt.textContent = 'All 7 poses captured and transmitted to host!';
+      capturePrompt.textContent = 'All 7 poses captured and sent to host!';
+      log('Captured & synced 7 poses.');
     };
 
     document.getElementById('clearFaceBtn').onclick = () => {
@@ -731,7 +903,6 @@
       renderMyCueSummary();
       transmitGuestPack();
       capturePrompt.textContent = 'Cleared your poses & cues.';
-      log('Cleared pitcher prep pack.');
     };
 
     document.getElementById('sayBtn').onclick = () => {
@@ -778,6 +949,152 @@
         sttRecorder.stop();
         isRecordingStt = false;
         sttBtn.textContent = 'Mic STT';
+      }
+    };
+
+    ws.onopen = () => {
+      syncRoleWithServer();
+    };
+
+    ws.onmessage = async (event) => {
+      const msg = JSON.parse(event.data);
+
+      if (msg.type === 'room-joined') {
+        myId = msg.id;
+      }
+
+      if (msg.type === 'pack-ack') {
+        log(`Host received pack (${msg.poseCount}/7 poses, ${msg.clipCount} cues).`);
+      }
+
+      if (msg.type === 'admitted') {
+        statusEl.textContent = `LIVE · Room ${roomCode}`;
+        log(`Admitted to live video room ${roomCode}.`);
+        if (Array.isArray(msg.peers)) {
+          for (const peer of msg.peers) {
+            await callPeer(peer.id, peer.name);
+          }
+        }
+      }
+
+      if (msg.type === 'webrtc-offer' && msg.from && msg.offer) {
+        await ensureLocalMedia();
+        const pc = createPeerConnection(msg.from, msg.fromName);
+        await pc.setRemoteDescription(new RTCSessionDescription(msg.offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        sendSocketMessage({
+          type: 'webrtc-answer',
+          targetId: msg.from,
+          answer
+        });
+      }
+
+      if (msg.type === 'webrtc-answer' && msg.from && msg.answer) {
+        const pc = peerConnections.get(msg.from);
+        if (pc) {
+          await pc.setRemoteDescription(new RTCSessionDescription(msg.answer));
+        }
+      }
+
+      if (msg.type === 'webrtc-ice' && msg.from && msg.candidate) {
+        const pc = peerConnections.get(msg.from);
+        if (pc) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          } catch {
+            // Ignore late ICE candidates
+          }
+        }
+      }
+
+      if (msg.type === 'peer-left' && msg.peerId) {
+        removePeerTile(msg.peerId);
+      }
+
+      if (msg.type === 'room-roster') {
+        if (!msg.roster || !msg.roster.length) {
+          waitingListEl.textContent = 'No participants yet.';
+          return;
+        }
+        waitingListEl.innerHTML = '';
+        msg.roster.forEach((p) => {
+          const row = document.createElement('div');
+          row.className = 'participant-row';
+
+          const isCurrentSpeaker = msg.activeSpeakerId === p.id;
+          const badgeText =
+            p.role === 'host'
+              ? 'Host'
+              : isCurrentSpeaker
+                ? 'On Stage'
+                : p.admitted
+                  ? 'In Call'
+                  : 'Waiting Room';
+
+          const title = document.createElement('div');
+          title.innerHTML = `<strong>${p.name}</strong> · <span style="color:#93c5fd;">${badgeText}</span>`;
+          row.appendChild(title);
+
+          if (p.role === 'guest') {
+            const meta = document.createElement('div');
+            meta.className = 'participant-meta';
+            meta.textContent = `Pack: ${p.poseCount}/7 poses · ${p.clipCount} cues${p.avatarMode ? ' · Low-BW Avatar ON' : ''}`;
+            row.appendChild(meta);
+
+            if (role === 'host') {
+              if (!p.admitted) {
+                const admitBtn = document.createElement('button');
+                admitBtn.textContent = 'Admit to Call';
+                admitBtn.onclick = () => {
+                  sendSocketMessage({ type: 'admit', targetId: p.id, makeSpeaker: true });
+                };
+                row.appendChild(admitBtn);
+              } else if (!isCurrentSpeaker) {
+                const stageBtn = document.createElement('button');
+                stageBtn.className = 'cue';
+                stageBtn.textContent = 'Put on Stage';
+                stageBtn.onclick = () => {
+                  sendSocketMessage({ type: 'set-speaker', targetId: p.id });
+                };
+                row.appendChild(stageBtn);
+              }
+            }
+          }
+
+          waitingListEl.appendChild(row);
+        });
+      }
+
+      if (msg.type === 'active-speaker') {
+        activeSpeaker = msg.speaker;
+        if (!activeSpeaker) {
+          stagePoses = {};
+          stageClips = [];
+          stageTitle.textContent = 'Low-Bandwidth Avatar Stage (No Active Pitcher)';
+          renderStageCues();
+          setFaceByKey('neutral.jpg');
+          return;
+        }
+        stagePoses = activeSpeaker.poses || {};
+        stageClips = activeSpeaker.clips || [];
+        stageTitle.textContent = `Avatar Stage — ${activeSpeaker.name}`;
+        cacheStatus.textContent = `${activeSpeaker.name}: ${Object.keys(stagePoses).length}/7 poses & ${stageClips.length} cues synced.`;
+        renderStageCues();
+        setFaceByKey('neutral.jpg');
+      }
+
+      if (msg.type === 'speak-text') {
+        log(`${msg.fromName || 'Speaker'}: "${msg.text}"`);
+        speakWithMouth(msg.text);
+      }
+
+      if (msg.type === 'play-cue-index' && typeof msg.index === 'number') {
+        const clip = stageClips[msg.index];
+        if (clip) {
+          log(`Playing ${activeSpeaker?.name || 'pitcher'} cue: ${clip.name}`);
+          playAudioDataUrl(clip.dataUrl);
+        }
       }
     };
   </script>
