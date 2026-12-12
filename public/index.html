@@ -1,333 +1,306 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+﻿<!-- MojoRoom — Meeting Room -->
+<!DOCTYPE html>
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mojo Pitch Room</title>
+  <title>MojoRoom — Meeting Room</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'primary': '#2563EB',
+            'on-primary': '#FFFFFF',
+            'primary-hover': '#1D4ED8',
+            'primary-container': '#242A36',
+            'on-primary-container': '#E8EAED',
+            'success': '#10B981',
+            'on-success': '#002113',
+            'success-container': '#232832',
+            'on-success-container': '#E8EAED',
+            'error': '#D93025',
+            'on-error': '#FFFFFF',
+            'error-container': '#A50E0E',
+            'on-error-container': '#FFFFFF',
+            'surface': '#0F1115',
+            'on-surface': '#F1F3F4',
+            'surface-elevated': '#171A21',
+            'on-surface-elevated': '#E8EAED',
+            'surface-card': '#1E232D',
+            'on-surface-card': '#E8EAED',
+            'surface-muted': '#2A303C',
+            'on-surface-muted': '#BDC1C6',
+            'outline': '#3C4250',
+            'outline-subtle': '#2B303C',
+            'text-secondary': '#9AA0A6',
+            'text-muted': '#80868B',
+          },
+          borderRadius: {
+            'sm': '6px',
+            'DEFAULT': '8px',
+            'md': '12px',
+            'lg': '16px',
+            'full': '9999px',
+          },
+          fontFamily: {
+            'headline': ['"Inter"', 'sans-serif'],
+            'body': ['"Inter"', 'sans-serif'],
+            'label': ['"Inter"', 'sans-serif'],
+            'mono': ['"Geist Mono"', 'monospace'],
+          },
+        },
+      },
+    };
+    if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
   <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-2: #0b1220;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --danger: #ef4444;
-    }
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 12px 18px;
-      background: var(--panel-2);
-      border-bottom: 1px solid var(--border);
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 1.05rem;
-    }
-    .badge {
-      font-size: 0.78rem;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.15);
-      color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-    }
-    main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1.45fr 1fr;
-      gap: 14px;
-      padding: 14px;
-      max-width: 1440px;
-      width: 100%;
-      margin: 0 auto;
-    }
-    @media (max-width: 960px) {
-      main { grid-template-columns: 1fr; }
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .card h2, .card h3 {
-      margin: 0;
-      font-size: 0.95rem;
-      color: var(--text);
-    }
-    .muted { color: var(--muted); font-size: 0.85rem; }
-    .video-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 10px;
-    }
-    .video-tile {
-      position: relative;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
       overflow: hidden;
-      min-height: 170px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
     }
-    .video-tile video {
+    [hidden] { display: none !important; }
+    .overlap-stage {
+      position: relative;
+      width: 100%;
+      max-width: 520px;
+      height: 300px;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #0F1115;
+      border: 1px solid #2B303C;
+      flex-shrink: 0;
+    }
+    .overlap-layer {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
-      max-height: 280px;
       object-fit: cover;
-      display: block;
+      transition: opacity 260ms cubic-bezier(0.2, 0, 0, 1);
     }
-    .tile-label {
+    .layer-video, .layer-avatar {
       position: absolute;
-      left: 8px;
-      bottom: 8px;
-      background: rgba(15, 23, 42, 0.8);
-      padding: 2px 8px;
-      border-radius: 6px;
-      font-size: 0.78rem;
-    }
-    #screenShareCard {
-      display: none;
-      background: var(--panel-2);
-      border: 1px solid var(--accent);
-      border-radius: 10px;
-      padding: 10px;
-    }
-    #screenShareVideo {
+      inset: 0;
       width: 100%;
-      min-height: 220px;
-      max-height: 380px;
-      object-fit: contain;
-      background: #000;
-      border-radius: 8px;
-      display: block;
+      height: 100%;
+      transition: opacity 280ms cubic-bezier(0.2, 0, 0, 1);
     }
-    .avatar-stage {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-    }
-    #avatarCanvas {
-      width: 108px;
-      height: 108px;
+    .stage-hero-avatar {
+      width: 100%;
+      max-width: 440px;
+      height: 270px;
       border-radius: 14px;
-      background: #0f172a;
-      border: 1px solid var(--border);
+      background: #0F1115;
+      border: 1px solid #2B303C;
       flex-shrink: 0;
       object-fit: cover;
     }
-    .cue-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .cue-btn {
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 0.82rem;
-      cursor: pointer;
-    }
-    .cue-btn:hover { border-color: var(--accent); }
-    .row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-    }
-    input, textarea, select {
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.9rem;
-      font-family: inherit;
-    }
-    textarea { width: 100%; min-height: 68px; resize: vertical; }
-    button {
-      background: var(--accent);
-      color: #061322;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-weight: 600;
-      font-size: 0.85rem;
-      cursor: pointer;
-    }
-    button.secondary {
-      background: #334155;
-      color: var(--text);
-    }
-    button.danger {
-      background: var(--danger);
-      color: #fff;
-    }
-    .roster-item {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 10px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      font-size: 0.85rem;
-    }
-    .log-box {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.78rem;
-      max-height: 140px;
-      overflow-y: auto;
-      white-space: pre-wrap;
-    }
-    #lobbyModal {
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.88);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 50;
-    }
-    .lobby-card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 20px;
+    @media (max-width: 640px) {
+      .stage-hero-avatar {
       width: 100%;
       max-width: 440px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+      height: 270px;
+      border-radius: 14px;
+      background: #0F1115;
+      border: 1px solid #2B303C;
+      flex-shrink: 0;
+      object-fit: cover;
+    }
     }
   </style>
 </head>
-<body>
-  <header>
-    <div class="brand">
-      <span>Mojo Pitch Room</span>
-      <span id="roomBadge" class="badge">LOBBY</span>
+<body class="bg-surface text-on-surface font-body antialiased min-h-screen flex flex-col">
+
+  <!-- Slim Top Header Bar (52px) -->
+  <header class="h-[52px] shrink-0 bg-surface-elevated border-b border-outline-subtle px-4 flex items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <span class="material-symbols-outlined text-primary text-[20px]">graphic_eq</span>
+      <span class="font-headline font-semibold text-[15px] tracking-tight text-on-surface truncate">Mojo Pitch Room</span>
+      <span id="roomBadge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container border border-outline">LOBBY</span>
+      <span id="netHealthPill" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-surface-card text-success border border-outline-subtle flex items-center gap-1.5">
+        <span id="netDot" class="w-1.5 h-1.5 rounded-full bg-success inline-block"></span>
+        <span id="netHealthText">NET: GOOD</span>
+      </span>
     </div>
-    <div class="row">
-      <input id="inviteLinkInput" type="text" readonly style="width: 240px;" />
-      <button id="copyLinkBtn" class="secondary" type="button">Copy Link</button>
+
+    <div class="flex items-center gap-2">
+      <input id="inviteLinkInput" type="text" readonly class="hidden sm:block w-[220px] bg-surface text-text-secondary border border-outline-subtle rounded-DEFAULT px-2.5 py-1 text-xs font-mono" />
+      <button id="copyLinkBtn" type="button" class="bg-surface-card hover:bg-surface-muted text-on-surface-card border border-outline-subtle rounded-DEFAULT px-3 py-1.5 text-xs font-medium transition duration-150">Copy Link</button>
+      <button id="openSettingsBtn" type="button" class="bg-surface-card hover:bg-surface-muted text-on-surface-card border border-outline-subtle rounded-DEFAULT px-3 py-1.5 text-xs font-medium flex items-center gap-1 transition duration-150">
+        <span class="material-symbols-outlined text-[16px]">settings</span>
+        <span>Settings</span>
+      </button>
     </div>
   </header>
 
-  <div id="lobbyModal">
-    <div class="lobby-card">
-      <h2>Enter Mojo Pitch Room</h2>
-      <label class="muted">Your Name</label>
-      <input id="nameInput" type="text" placeholder="e.g. Khumbo or Guest Pitcher" />
-      <label class="muted">Room Code</label>
-      <input id="roomInput" type="text" placeholder="e.g. 1234" />
-      <div class="row" style="margin-top: 6px;">
-        <button id="createHostBtn" type="button">New Meeting (Host)</button>
-        <button id="joinGuestBtn" class="secondary" type="button">Join Meeting (Guest)</button>
+  <!-- Lobby Modal -->
+  <div id="lobbyModal" class="fixed inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+    <div class="bg-surface-elevated border border-outline rounded-lg p-5 w-full max-w-[440px] flex flex-col gap-3 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h2 class="font-headline font-semibold text-base text-on-surface">Enter Mojo Pitch Room</h2>
+        <span class="text-[11px] font-mono text-text-secondary">MIND ERA</span>
+      </div>
+      <label class="text-xs text-text-secondary">Your Name</label>
+      <input id="nameInput" type="text" placeholder="e.g. Khumbo or Guest Pitcher" class="bg-surface text-on-surface border border-outline rounded-DEFAULT px-3 py-2 text-sm focus:border-primary focus:ring-0" />
+      <label class="text-xs text-text-secondary">Room Code</label>
+      <input id="roomInput" type="text" placeholder="e.g. 1234" class="bg-surface text-on-surface border border-outline rounded-DEFAULT px-3 py-2 text-sm focus:border-primary focus:ring-0" />
+      <div class="flex flex-wrap gap-2 mt-1">
+        <button id="createHostBtn" type="button" class="flex-1 bg-primary hover:bg-primary-hover text-on-primary font-semibold rounded-DEFAULT px-3.5 py-2 text-xs transition duration-150">New Meeting (Host)</button>
+        <button id="joinGuestBtn" type="button" class="flex-1 bg-surface-card hover:bg-surface-muted text-on-surface-card border border-outline rounded-DEFAULT px-3.5 py-2 text-xs font-semibold transition duration-150">Join Meeting (Guest)</button>
       </div>
     </div>
   </div>
 
-  <main>
-    <section class="card">
-      <h2>Live Stage & Camera Feeds</h2>
-      <div id="screenShareCard">
-        <div class="row" style="justify-content: space-between; margin-bottom: 6px;">
-          <span id="screenShareLabel" class="badge">Shared Screen</span>
-          <button id="stopShareBtn" class="secondary" type="button" style="display: none;">Stop Sharing</button>
+  <!-- Audio / Video / Network Settings Modal -->
+  <div id="settingsModal" hidden class="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+    <div class="bg-surface-elevated border border-outline rounded-lg p-5 w-full max-w-[480px] flex flex-col gap-3.5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-outline-subtle pb-2.5">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-primary text-[20px]">tune</span>
+          <h2 class="font-headline font-semibold text-base text-on-surface">Audio, Video & Network Failover Settings</h2>
         </div>
-        <video id="screenShareVideo" autoplay playsinline muted></video>
+        <button id="closeSettingsBtn" type="button" class="text-text-secondary hover:text-on-surface text-xs px-2 py-1 rounded-sm">Close</button>
       </div>
 
-      <div id="videoGrid" class="video-grid">
-        <div class="video-tile" id="localTile">
-          <video id="localVideo" autoplay muted playsinline></video>
-          <span class="tile-label" id="localLabel">You</span>
+      <div class="flex flex-col gap-1">
+        <label for="cameraSelect" class="text-xs text-text-secondary">Camera Input</label>
+        <select id="cameraSelect" class="bg-surface text-on-surface border border-outline rounded-DEFAULT px-3 py-2 text-xs"></select>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label for="micSelect" class="text-xs text-text-secondary">Microphone Input</label>
+        <select id="micSelect" class="bg-surface text-on-surface border border-outline rounded-DEFAULT px-3 py-2 text-xs"></select>
+      </div>
+
+      <div class="flex flex-col gap-1">
+        <label for="speakerSelect" class="text-xs text-text-secondary">Speaker Output</label>
+        <select id="speakerSelect" class="bg-surface text-on-surface border border-outline rounded-DEFAULT px-3 py-2 text-xs"></select>
+      </div>
+
+      <div class="bg-surface-card border border-outline-subtle rounded-DEFAULT p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-on-surface-card">Auto Avatar Failover on Weak Network</span>
+          <input id="autoFailoverToggle" type="checkbox" checked class="rounded text-primary bg-surface border-outline focus:ring-0" />
+        </div>
+        <p class="text-[11px] text-text-secondary">When packet loss rises or bandwidth drops, AI Avatar smoothly overlays on top; when network recovers, live video fades back on top.</p>
+        <div class="flex items-center justify-between text-xs pt-1">
+          <span class="text-text-secondary">Packet Loss Trigger</span>
+          <select id="lossThresholdSelect" class="bg-surface text-on-surface border border-outline rounded-sm px-2 py-1 text-xs font-mono">
+            <option value="0.06">6% loss (Sensitive)</option>
+            <option value="0.12" selected>12% loss (Balanced)</option>
+            <option value="0.22">22% loss (Conservative)</option>
+          </select>
         </div>
       </div>
 
-      <div class="row">
-        <button id="enableCamBtn" type="button">Enable Camera & Mic</button>
-        <button id="captureCuesBtn" class="secondary" type="button">Start 7 Face Cues</button>
-        <button id="toggleMuteBtn" class="secondary" type="button">Mute</button>
-        <button id="toggleVideoBtn" class="secondary" type="button">Stop Video</button>
-        <button id="shareScreenBtn" class="secondary" type="button">Share Screen</button>
-        <button id="toggleAvatarBtn" class="secondary" type="button">Avatar Mode: Off</button>
-        <button id="leaveBtn" class="danger" type="button">Leave Meeting</button>
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="refreshDevicesBtn" type="button" class="bg-surface-card hover:bg-surface-muted text-on-surface-card border border-outline rounded-DEFAULT px-3 py-1.5 text-xs font-medium">Refresh Devices</button>
+        <button id="applySettingsBtn" type="button" class="bg-primary hover:bg-primary-hover text-on-primary rounded-DEFAULT px-4 py-1.5 text-xs font-semibold">Apply & Save</button>
       </div>
+    </div>
+  </div>
 
-      <h3>Automated Low-Bandwidth Avatar Stage</h3>
-      <div class="avatar-stage">
-        <canvas id="avatarCanvas" width="160" height="160"></canvas>
-        <div style="flex: 1;">
-          <div class="row" style="justify-content: space-between;">
-            <strong id="avatarSpeakerName">Real-Face Cue Stage</strong>
-            <span id="avatarStateBadge" class="badge">Cue: REST · 0/7 Cues</span>
+  <!-- Main Workspace -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-[1.85fr_1fr] gap-4 p-4 max-w-[1440px] w-full mx-auto">
+
+    <!-- Left / Primary Stage -->
+    <section class="bg-surface-elevated border border-outline-subtle rounded-md p-4 flex flex-col gap-3.5">
+
+      <!-- Top Hero: Automated Low-Bandwidth Avatar Stage -->
+      <div class="bg-surface-card border border-outline rounded-md p-3.5 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-text-secondary">Primary Low-Bandwidth Avatar Stage</span>
+          <span id="avatarStateBadge" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container border border-outline">Cue: REST · 0/7 Cues</span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+          <div id="heroOverlapStage" class="overlap-stage">
+            <video id="stageLiveVideo" autoplay muted playsinline class="overlap-layer opacity-100 z-10"></video>
+            <div id="heroOverlapStage" class="overlap-stage"><video id="stageLiveVideo" autoplay muted playsinline class="overlap-layer opacity-100 z-10"></video><canvas id="avatarCanvas" width="520" height="300" class="overlap-layer opacity-0 z-20"></canvas></div>
           </div>
-          <div id="avatarCueText" class="muted" style="margin-top: 4px;">
-            Click "Start 7 Face Cues" when ready to snap mm, pause/rest, a, e, i, o, u with pauses.
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <strong id="avatarSpeakerName" class="font-headline font-semibold text-base text-on-surface truncate">Real-Face Cue Stage</strong>
+              <span id="stageOverlayBadge" class="text-[11px] font-mono text-text-secondary">Layer: Live Ready</span>
+            </div>
+            <p id="avatarCueText" class="text-xs text-text-secondary mt-1.5 leading-relaxed">
+              Click "Start 7 Face Cues" when ready to snap mm, pause/rest, a, e, i, o, u with pauses.
+            </p>
+          </div>
+        </div>
+
+        <div class="border-t border-outline-subtle pt-2.5">
+          <div class="text-[11px] font-medium text-text-secondary mb-2">Pitch Cue & Recorded Audio Cards</div>
+          <div id="cueCards" class="flex flex-wrap gap-2">
+            <span class="text-xs text-text-muted">Type a script or record a voice cue on the right—it auto-syncs to the room.</span>
           </div>
         </div>
       </div>
 
-      <h3>Pitch Cue & Recorded Audio Cards</h3>
-      <div id="cueCards" class="cue-list">
-        <span class="muted">Type a script or record a voice cue below—it auto-syncs to the room.</span>
+      <!-- Shared Screen Card -->
+      <div id="screenShareCard" style="display: none;" class="bg-surface-card border border-primary rounded-md p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span id="screenShareLabel" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container border border-primary/50">Shared Screen</span>
+          <button id="stopShareBtn" type="button" style="display: none;" class="bg-surface-muted hover:bg-outline text-on-surface text-xs font-medium px-3 py-1 rounded-DEFAULT">Stop Sharing</button>
+        </div>
+        <video id="screenShareVideo" autoplay playsinline muted class="w-full min-h-[220px] max-h-[380px] object-contain bg-black rounded-DEFAULT"></video>
+      </div>
+
+      <!-- Below Avatar: Camera & Peer Strip with Seamless Video <-> Avatar Overlay -->
+      <div>
+        <div class="text-xs font-medium text-text-secondary mb-2">Camera & Participant Strip</div>
+        <div id="videoGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="relative bg-surface-card border border-outline-subtle rounded-md overflow-hidden min-h-[165px]" id="localTile">
+            <video id="localVideo" autoplay muted playsinline class="layer-video object-cover opacity-100"></video>
+            <canvas id="localOverlayCanvas" width="240" height="180" class="layer-avatar object-cover opacity-0 pointer-events-none"></canvas>
+            <span class="absolute left-2.5 bottom-2.5 z-10 bg-surface/85 text-on-surface border border-outline-subtle px-2 py-0.5 rounded-sm text-xs" id="localLabel">You</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Control Bar -->
+      <div class="bg-surface-card border border-outline-subtle rounded-md p-2.5 flex flex-wrap items-center justify-center gap-2">
+        <button id="enableCamBtn" type="button" class="bg-primary hover:bg-primary-hover text-on-primary font-semibold rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Enable Camera & Mic</button>
+        <button id="captureCuesBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Start 7 Face Cues</button>
+        <button id="toggleMuteBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Mute</button>
+        <button id="toggleVideoBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Stop Video</button>
+        <button id="shareScreenBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Share Screen</button>
+        <button id="toggleAvatarBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Avatar Mode: Off</button>
+        <button id="simWeakNetBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card border border-outline-subtle font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Simulate Weak Net: Off</button>
+        <button id="leaveBtn" type="button" class="bg-error hover:bg-error-container text-on-error font-semibold rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Leave Meeting</button>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Pitch Script, Voice Cues & Q&A</h2>
-      <textarea id="scriptInput" placeholder="Type a pitch line or Q&A response to speak with auto lip-sync..."></textarea>
-      <div class="row">
-        <button id="speakBtn" type="button">Speak (Auto Lip-Sync)</button>
-        <button id="recordCueBtn" class="secondary" type="button">Record Audio Cue</button>
-        <button id="addCueBtn" class="secondary" type="button">Save Text Cue</button>
-        <button id="micSttBtn" class="secondary" type="button">Voice-to-Text (STT)</button>
+    <!-- Right Utility Drawer -->
+    <section class="bg-surface-elevated border border-outline-subtle rounded-md p-4 flex flex-col gap-3.5">
+      <h2 class="font-headline font-semibold text-[15px] text-on-surface">Pitch Script, Voice Cues & Q&A</h2>
+      <textarea id="scriptInput" placeholder="Type a pitch line or Q&A response to speak with auto lip-sync..." class="w-full min-h-[76px] bg-surface text-on-surface border border-outline rounded-DEFAULT p-2.5 text-xs focus:border-primary focus:ring-0"></textarea>
+
+      <div class="flex flex-wrap gap-2">
+        <button id="speakBtn" type="button" class="bg-primary hover:bg-primary-hover text-on-primary font-semibold rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Speak (Auto Lip-Sync)</button>
+        <button id="recordCueBtn" type="button" class="bg-surface-card hover:bg-surface-muted text-on-surface-card border border-outline-subtle rounded-DEFAULT px-3 py-1.5 text-xs font-medium">Record Audio Cue</button>
+        <button id="addCueBtn" type="button" class="bg-surface-card hover:bg-surface-muted text-on-surface-card border border-outline-subtle rounded-DEFAULT px-3 py-1.5 text-xs font-medium">Save Text Cue</button>
+        <button id="micSttBtn" type="button" class="bg-surface-card hover:bg-surface-muted text-on-surface-card border border-outline-subtle rounded-DEFAULT px-3 py-1.5 text-xs font-medium">Voice-to-Text (STT)</button>
       </div>
 
-      <h3>Participants & Waiting Room</h3>
-      <div id="rosterList" class="muted">No participants in room yet.</div>
+      <h3 class="font-headline font-semibold text-xs uppercase tracking-wider text-text-secondary pt-1">Participants & Waiting Room</h3>
+      <div id="rosterList" class="text-xs text-text-muted flex flex-col gap-2">No participants in room yet.</div>
 
-      <h3>Session Log</h3>
-      <div id="logBox" class="log-box"></div>
+      <h3 class="font-headline font-semibold text-xs uppercase tracking-wider text-text-secondary pt-1">Session Log</h3>
+      <div id="logBox" class="bg-surface border border-outline-subtle rounded-DEFAULT p-2.5 font-mono text-[11px] text-text-secondary max-h-[160px] overflow-y-auto whitespace-pre-wrap"></div>
     </section>
   </main>
 
@@ -364,6 +337,21 @@
     let avatarMode = false;
     let isCapturingCues = false;
 
+    // Settings & Network Failover State
+    const appSettings = {
+      cameraId: '',
+      micId: '',
+      speakerId: '',
+      autoFailover: true,
+      packetLossThreshold: 0.12
+    };
+    let networkDegraded = false;
+    let autoFailoverActive = false;
+    let healthyStreak = 0;
+    let degradedStreak = 0;
+    let simWeakNet = false;
+    let statsTimer = null;
+
     const peers = new Map();
     const remoteScreenStreams = new Map();
     const remoteCameraStreams = new Map();
@@ -392,6 +380,161 @@
       logBox.textContent += `[${time}] ${msg}\n`;
       logBox.scrollTop = logBox.scrollHeight;
     }
+
+    function updateNetworkPill(statusText, tone = 'good') {
+      const pill = document.getElementById('netHealthPill');
+      const dot = document.getElementById('netDot');
+      const label = document.getElementById('netHealthText');
+      if (!pill || !dot || !label) return;
+      label.textContent = statusText;
+      dot.className = 'w-1.5 h-1.5 rounded-full inline-block ' + (
+        tone === 'good' ? 'bg-success' : tone === 'warn' ? 'bg-yellow-400' : 'bg-error'
+      );
+    }
+
+    function syncVideoAvatarOverlay() {
+      const localVid = document.getElementById('localVideo');
+      const stageVid = document.getElementById('stageLiveVideo');
+      const overlayCanvas = document.getElementById('localOverlayCanvas');
+      const heroAvatarCanvas = document.getElementById('avatarCanvas');
+      const overlayBadge = document.getElementById('stageOverlayBadge');
+      const avatarOnTop = Boolean(avatarMode || autoFailoverActive || camDisabled);
+
+      if (stageVid && localStream && stageVid.srcObject !== localStream) {
+        stageVid.srcObject = localStream;
+        stageVid.play().catch(() => {});
+      }
+
+      if (heroAvatarCanvas) heroAvatarCanvas.style.opacity = avatarOnTop ? '1' : '0';
+      if (stageVid) stageVid.style.opacity = avatarOnTop ? '0' : '1';
+      if (overlayCanvas) overlayCanvas.style.opacity = avatarOnTop ? '1' : '0';
+      if (localVid) localVid.style.opacity = avatarOnTop ? '0' : '1';
+
+      if (overlayBadge) {
+        if (autoFailoverActive) overlayBadge.textContent = 'Top: AI Avatar (Weak Network)';
+        else if (avatarMode) overlayBadge.textContent = 'Top: AI Avatar (Manual)';
+        else overlayBadge.textContent = 'Top: Pitcher Live Video';
+      }
+    }
+
+    async function setNetworkDegradedState(degraded, reason = '') {
+      if (!appSettings.autoFailover) {
+        networkDegraded = degraded;
+        updateNetworkPill(degraded ? 'NET: LOW' : 'NET: GOOD', degraded ? 'warn' : 'good');
+        return;
+      }
+
+      if (degraded) {
+        degradedStreak++;
+        healthyStreak = 0;
+        if (!networkDegraded && degradedStreak >= 2) {
+          networkDegraded = true;
+          updateNetworkPill('NET: POOR · AVATAR', 'bad');
+          if (Object.keys(avatarState.myPoses).length === 0 && localStream) {
+            // Snap a quick fallback pose if cues haven't been captured yet
+            const quickSnap = snapCurrentCameraFrame();
+            if (quickSnap) {
+              avatarState.myPoses.rest = quickSnap;
+              loadPoseImage('rest', quickSnap);
+            }
+          }
+          autoFailoverActive = true;
+          if (!avatarMode) {
+            avatarMode = true;
+            const avBtn = document.getElementById('toggleAvatarBtn');
+            if (avBtn) {
+              avBtn.textContent = 'Avatar Mode: Auto';
+              avBtn.classList.remove('bg-surface-muted');
+              avBtn.classList.add('bg-primary', 'text-on-primary');
+            }
+            if (localStream) {
+              localStream.getVideoTracks().forEach((t) => { t.enabled = false; });
+            }
+            sendWs({ type: 'toggle-avatar-mode', avatarMode: true });
+          }
+          renderAvatar();
+          syncVideoAvatarOverlay();
+          log(`Weak network detected${reason ? ' (' + reason + ')' : ''}: AI Avatar brought to top.`);
+        }
+      } else {
+        healthyStreak++;
+        degradedStreak = 0;
+        if (networkDegraded && healthyStreak >= 2) {
+          networkDegraded = false;
+          updateNetworkPill('NET: GOOD', 'good');
+          if (autoFailoverActive) {
+            autoFailoverActive = false;
+            avatarMode = false;
+            const avBtn = document.getElementById('toggleAvatarBtn');
+            if (avBtn) {
+              avBtn.textContent = 'Avatar Mode: Off';
+              avBtn.classList.remove('bg-primary', 'text-on-primary');
+              avBtn.classList.add('bg-surface-muted', 'text-on-surface-card');
+            }
+            if (localStream && !camDisabled) {
+              localStream.getVideoTracks().forEach((t) => { t.enabled = true; });
+              const localVid = document.getElementById('localVideo');
+              if (localVid) localVid.play().catch(() => {});
+            }
+            sendWs({ type: 'toggle-avatar-mode', avatarMode: false });
+            syncVideoAvatarOverlay();
+            log('Network recovered: Live video seamlessly overlaid back on top.');
+          }
+        }
+      }
+    }
+
+    async function pollWebRtcNetworkStats() {
+      if (simWeakNet) {
+        degradedStreak = Math.max(degradedStreak, 2);
+        await setNetworkDegradedState(true, 'simulated weak net');
+        return;
+      }
+      if (!navigator.onLine) {
+        await setNetworkDegradedState(true, 'offline');
+        return;
+      }
+      if (peers.size === 0) {
+        await setNetworkDegradedState(false);
+        return;
+      }
+
+      let maxLoss = 0;
+      let anyIceDisconnected = false;
+
+      for (const [, entry] of peers.entries()) {
+        if (!entry.pc) continue;
+        if (entry.pc.iceConnectionState === 'disconnected' || entry.pc.iceConnectionState === 'failed') {
+          anyIceDisconnected = true;
+        }
+        try {
+          const stats = await entry.pc.getStats();
+          stats.forEach((report) => {
+            if ((report.type === 'inbound-rtp' || report.type === 'remote-inbound-rtp') && typeof report.packetsLost === 'number') {
+              const received = report.packetsReceived || 0;
+              const lost = report.packetsLost || 0;
+              const total = received + lost;
+              if (total > 0) {
+                maxLoss = Math.max(maxLoss, lost / total);
+              }
+            }
+          });
+        } catch {}
+      }
+
+      if (anyIceDisconnected || maxLoss >= appSettings.packetLossThreshold) {
+        await setNetworkDegradedState(true, anyIceDisconnected ? 'ICE drop' : `${Math.round(maxLoss * 100)}% loss`);
+      } else {
+        await setNetworkDegradedState(false);
+      }
+    }
+
+    window.addEventListener('offline', () => setNetworkDegradedState(true, 'offline'));
+    window.addEventListener('online', () => {
+      healthyStreak = 2;
+      setNetworkDegradedState(false);
+    });
+    statsTimer = setInterval(pollWebRtcNetworkStats, 1800);
 
     async function loadIceConfig() {
       try {
@@ -445,12 +588,11 @@
     }
 
     function renderAvatar() {
-      const canvas = document.getElementById('avatarCanvas');
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
+      const canvases = [
+        document.getElementById('avatarCanvas'),
+        document.getElementById('localOverlayCanvas')
+      ].filter(Boolean);
+      if (!canvases.length) return;
 
       const poses = getActivePoseMap();
       const key = poses[avatarState.cueKey]
@@ -461,14 +603,12 @@
             ? 'mm'
             : Object.keys(poses)[0] || null;
 
-      ctx.fillStyle = '#0b1220';
-      ctx.fillRect(0, 0, w, h);
-
       const remoteEntry = avatarState.activeRemoteId
         ? peerFaceCues.get(String(avatarState.activeRemoteId))
         : null;
       const usingRemote = Boolean(remoteEntry && remoteEntry.poses && Object.keys(remoteEntry.poses).length > 0);
 
+      let sourceDrawable = null;
       if (usingRemote) {
         const dataUrl = remoteEntry.poses[key] || remoteEntry.poses.rest || remoteEntry.poses.mm;
         if (dataUrl) {
@@ -479,27 +619,38 @@
             rImg.src = dataUrl;
             avatarState.remoteImgCache.set(dataUrl, rImg);
           }
-          if (rImg.complete && rImg.naturalWidth > 0) {
-            ctx.drawImage(rImg, 0, 0, w, h);
-          }
+          if (rImg.complete && rImg.naturalWidth > 0) sourceDrawable = rImg;
         }
       } else {
         const localImg = avatarState.poseImages[key] || avatarState.poseImages.rest || avatarState.poseImages.mm;
         if (localImg) {
-          ctx.drawImage(localImg, 0, 0, w, h);
+          sourceDrawable = localImg;
         } else {
           const localVid = document.getElementById('localVideo');
           if (localVid && localVid.readyState >= 2 && localVid.videoWidth > 0) {
-            ctx.drawImage(localVid, 0, 0, w, h);
-          } else {
-            ctx.fillStyle = '#1e293b';
-            ctx.fillRect(0, 0, w, h);
-            ctx.fillStyle = '#94a3b8';
-            ctx.font = '12px system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('Click Start 7', w / 2, h / 2 - 6);
-            ctx.fillText('Face Cues', w / 2, h / 2 + 12);
+            sourceDrawable = localVid;
           }
+        }
+      }
+
+      for (const canvas of canvases) {
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = '#0F1115';
+        ctx.fillRect(0, 0, w, h);
+
+        if (sourceDrawable) {
+          ctx.drawImage(sourceDrawable, 0, 0, w, h);
+        } else {
+          ctx.fillStyle = '#1E232D';
+          ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#9AA0A6';
+          ctx.font = '12px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('Click Start 7', w / 2, h / 2 - 6);
+          ctx.fillText('Face Cues', w / 2, h / 2 + 12);
         }
       }
 
@@ -514,6 +665,7 @@
       if (speakerEl) {
         speakerEl.textContent = avatarState.speakerName || myName;
       }
+      syncVideoAvatarOverlay();
     }
 
     function snapCurrentCameraFrame() {
@@ -578,48 +730,212 @@
       }
     }
 
-    function textToCueSequence(text) {
-      const clean = String(text || '').toLowerCase();
-      const seq = [];
-      for (const ch of clean) {
-        if ('mbp'.includes(ch)) seq.push('mm');
-        else if ('a'.includes(ch)) seq.push('a');
-        else if ('e'.includes(ch)) seq.push('e');
-        else if ('i'.includes(ch)) seq.push('i');
-        else if ('o'.includes(ch)) seq.push('o');
-        else if ('u'.includes(ch)) seq.push('u');
-        else if (ch === ' ' || ch === ',' || ch === '.') seq.push('rest');
+    // Extracts ordered vowel cues (a, e, i, o, u) + lip-closure/pause cues for each word
+    function extractWordVowelAndArticulationCues(word) {
+      const rawWord = String(word || '').toLowerCase();
+      const clean = rawWord.replace(/[^a-z']/g, '');
+      if (!clean) return ['rest'];
+
+      const sequence = [];
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        const next = clean[i + 1] || '';
+
+        if ('mbp'.includes(ch)) {
+          sequence.push('mm');
+        } else if (ch === 'o' && next === 'o') {
+          sequence.push('o');
+          sequence.push('u');
+          i++;
+        } else if ((ch === 'o' && next === 'u') || (ch === 'o' && next === 'w')) {
+          sequence.push('o');
+          sequence.push('u');
+          i++;
+        } else if ((ch === 'e' && next === 'e') || (ch === 'e' && next === 'a')) {
+          sequence.push('e');
+          i++;
+        } else if (ch === 'a' && next === 'i') {
+          sequence.push('a');
+          sequence.push('i');
+          i++;
+        } else if (ch === 'a') {
+          sequence.push('a');
+        } else if (ch === 'e') {
+          sequence.push('e');
+        } else if (ch === 'i') {
+          sequence.push('i');
+        } else if (ch === 'o') {
+          sequence.push('o');
+        } else if (ch === 'u') {
+          sequence.push('u');
+        } else if (ch === 'y' && i === clean.length - 1) {
+          sequence.push('i');
+        }
       }
-      return seq.length ? seq : ['mm', 'a', 'e', 'o', 'i', 'u', 'rest'];
+
+      // Guarantee at least one mouth pose if a short/consonant-only token appears
+      if (!sequence.length) {
+        sequence.push('mm');
+      }
+      return sequence;
+    }
+
+    function wordToArticulationCues(word) {
+      return extractWordVowelAndArticulationCues(word);
+    }
+
+    function buildWordTimeline(text, totalDurationMs) {
+      const tokens = String(text || '').trim().split(/\s+/).filter(Boolean);
+      if (!tokens.length) {
+        return [{ cue: 'rest', word: '', chain: [], at: 0, end: 250 }];
+      }
+
+      // Weight words naturally while keeping multi-vowel words crisp and responsive
+      const weights = tokens.map((tok) => {
+        const cleanLen = Math.max(2, tok.replace(/[^a-zA-Z']/g, '').length);
+        let w = cleanLen * 1.1;
+        if (/[.!?]$/.test(tok)) w += 2.4;
+        else if (/[,;:]$/.test(tok)) w += 1.4;
+        return w;
+      });
+
+      const totalWeight = weights.reduce((acc, n) => acc + n, 0) || 1;
+      const events = [];
+      let cursor = 0;
+
+      tokens.forEach((tok, idx) => {
+        const cleanWord = tok.replace(/^[^a-zA-Z0-9']+|[^a-zA-Z0-9']+$/g, '') || tok;
+        const cues = extractWordVowelAndArticulationCues(tok);
+        const minPerCueMs = 175;
+        const wordSpan = Math.max(cues.length * minPerCueMs, (totalDurationMs * weights[idx]) / totalWeight);
+        const step = wordSpan / cues.length;
+
+        cues.forEach((cue, cIdx) => {
+          const startAt = cursor + cIdx * step;
+          events.push({
+            cue,
+            word: cleanWord,
+            chain: cues,
+            at: startAt,
+            end: startAt + step
+          });
+        });
+
+        cursor += wordSpan;
+
+        if (/[.!?]$/.test(tok)) {
+          events.push({ cue: 'rest', word: cleanWord, chain: [], at: cursor, end: cursor + 240 });
+          cursor += 240;
+        } else if (/[,;:]$/.test(tok)) {
+          events.push({ cue: 'rest', word: cleanWord, chain: [], at: cursor, end: cursor + 140 });
+          cursor += 140;
+        } else if (idx < tokens.length - 1) {
+          events.push({ cue: 'mm', word: cleanWord, chain: [], at: cursor, end: cursor + 65 });
+          cursor += 65;
+        }
+      });
+
+      events.push({ cue: 'rest', word: '', chain: [], at: cursor + 60, end: cursor + 180 });
+      return events;
+    }
+
+    let lipSyncRafId = null;
+    let lastRenderedCueKey = null;
+    let lastRenderedStatus = '';
+
+    function applyTimelineEvent(ev) {
+      if (!ev) return;
+      const cueChanged = avatarState.cueKey !== ev.cue || lastRenderedCueKey !== ev.cue;
+      avatarState.cueKey = ev.cue;
+
+      const cueTextEl = document.getElementById('avatarCueText');
+      let nextStatus = '';
+      if (ev.word && ev.chain && ev.chain.length > 0) {
+        const chainStr = ev.chain.map((c) => c.toUpperCase()).join(' → ');
+        nextStatus = `Speaking "${ev.word}" → [${chainStr}] · Active: [${ev.cue.toUpperCase()}]`;
+      } else if (ev.word) {
+        nextStatus = `Speaking "${ev.word}" → [${ev.cue.toUpperCase()}]`;
+      }
+
+      if (cueTextEl && nextStatus && nextStatus !== lastRenderedStatus) {
+        cueTextEl.textContent = nextStatus;
+        lastRenderedStatus = nextStatus;
+      }
+
+      if (cueChanged) {
+        lastRenderedCueKey = ev.cue;
+        renderAvatar();
+      }
     }
 
     function driveAutoLipSyncFromText(text, durationMs = 4200, speakerName = myName, remoteId = null) {
-      if (avatarState.speakingTimer) clearInterval(avatarState.speakingTimer);
-      const seq = textToCueSequence(text);
-      let idx = 0;
+      stopAutoLipSync();
       avatarState.speakerName = speakerName;
       avatarState.activeRemoteId = remoteId;
-      const stepMs = 300;
-      const started = Date.now();
-      const totalMs = Math.max(durationMs, Math.min(15000, seq.length * 260));
 
-      avatarState.cueKey = seq[0];
-      renderAvatar();
+      const timeline = buildWordTimeline(text, durationMs);
+      const started = performance.now();
+      const totalSpan = timeline[timeline.length - 1].end + 80;
+      let eventIdx = 0;
 
-      avatarState.speakingTimer = setInterval(() => {
-        if (Date.now() - started >= totalMs) {
+      applyTimelineEvent(timeline[0]);
+
+      const tick = (now) => {
+        const elapsed = now - started;
+        while (eventIdx + 1 < timeline.length && elapsed >= timeline[eventIdx + 1].at) {
+          eventIdx++;
+          applyTimelineEvent(timeline[eventIdx]);
+        }
+        if (elapsed >= totalSpan) {
           stopAutoLipSync();
           return;
         }
-        avatarState.cueKey = seq[idx % seq.length];
-        idx++;
-        renderAvatar();
-      }, stepMs);
+        lipSyncRafId = requestAnimationFrame(tick);
+      };
+
+      lipSyncRafId = requestAnimationFrame(tick);
     }
 
     function driveAutoLipSyncFromAudioElement(audioEl, cueLabel = '', speakerName = myName, remoteId = null) {
+      stopAutoLipSync();
       avatarState.speakerName = speakerName;
       avatarState.activeRemoteId = remoteId;
+
+      const hasWords = Boolean(cueLabel && /[a-zA-Z]/.test(cueLabel));
+      const baseMs = Math.max(2400, (cueLabel || '').length * 95);
+      const timeline = hasWords ? buildWordTimeline(cueLabel, baseMs) : null;
+
+      if (timeline && timeline.length > 0) {
+        const startPerf = performance.now();
+        let eventIdx = 0;
+        applyTimelineEvent(timeline[0]);
+
+        const syncLoop = (now) => {
+          if (audioEl.ended) {
+            stopAutoLipSync();
+            return;
+          }
+          const durationMs = (audioEl.duration && isFinite(audioEl.duration) && audioEl.duration > 0)
+            ? audioEl.duration * 1000
+            : baseMs;
+          const posMs = (!audioEl.paused && audioEl.currentTime > 0)
+            ? audioEl.currentTime * 1000
+            : (now - startPerf);
+          const scale = timeline[timeline.length - 1].end / Math.max(1, durationMs);
+          const mappedMs = posMs * scale;
+
+          while (eventIdx + 1 < timeline.length && mappedMs >= timeline[eventIdx + 1].at) {
+            eventIdx++;
+            applyTimelineEvent(timeline[eventIdx]);
+          }
+          lipSyncRafId = requestAnimationFrame(syncLoop);
+        };
+
+        lipSyncRafId = requestAnimationFrame(syncLoop);
+        return;
+      }
+
+      // Pure non-text audio fallback using lightweight RMS energy check
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
@@ -628,46 +944,47 @@
         analyser.fftSize = 256;
         src.connect(analyser);
         analyser.connect(ctx.destination);
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        const seq = ['mm', 'rest', 'a', 'e', 'i', 'o', 'u'];
-        let tick = 0;
-        let lastSwitch = 0;
+        const timeData = new Uint8Array(analyser.fftSize);
+        const vowels = ['a', 'e', 'i', 'o', 'u'];
+        let vIdx = 0;
 
-        const loop = (now) => {
+        const audioTick = () => {
           if (audioEl.paused || audioEl.ended) {
             stopAutoLipSync();
             ctx.close().catch(() => {});
             return;
           }
-          if (!lastSwitch || now - lastSwitch >= 280) {
-            lastSwitch = now;
-            analyser.getByteFrequencyData(data);
-            let sum = 0;
-            for (let i = 0; i < 24; i++) sum += data[i];
-            const avg = sum / 24;
-            if (avg < 14) {
-              avatarState.cueKey = 'rest';
-            } else if (avg < 35) {
-              avatarState.cueKey = 'mm';
-            } else {
-              avatarState.cueKey = seq[(tick % (seq.length - 2)) + 2];
-              tick++;
-            }
+          analyser.getByteTimeDomainData(timeData);
+          let sumSq = 0;
+          for (let i = 0; i < timeData.length; i++) {
+            const norm = (timeData[i] - 128) / 128;
+            sumSq += norm * norm;
+          }
+          const rms = Math.sqrt(sumSq / timeData.length);
+          const nextCue = rms < 0.015 ? 'rest' : vowels[vIdx++ % vowels.length];
+          if (avatarState.cueKey !== nextCue) {
+            avatarState.cueKey = nextCue;
             renderAvatar();
           }
-          requestAnimationFrame(loop);
+          lipSyncRafId = requestAnimationFrame(audioTick);
         };
-        requestAnimationFrame(loop);
+        lipSyncRafId = requestAnimationFrame(audioTick);
       } catch {
-        driveAutoLipSyncFromText(cueLabel || 'mm rest a e i o u', 4200, speakerName, remoteId);
+        driveAutoLipSyncFromText('a e i o u', 2400, speakerName, remoteId);
       }
     }
 
     function stopAutoLipSync() {
+      if (lipSyncRafId !== null) {
+        cancelAnimationFrame(lipSyncRafId);
+        lipSyncRafId = null;
+      }
       if (avatarState.speakingTimer) {
         clearInterval(avatarState.speakingTimer);
         avatarState.speakingTimer = null;
       }
+      lastRenderedCueKey = 'rest';
+      lastRenderedStatus = '';
       avatarState.cueKey = 'rest';
       renderAvatar();
     }
@@ -694,27 +1011,99 @@
       }
     }
 
-    async function ensureLocalMedia() {
-      if (localStream) return localStream;
+    function buildMediaConstraints() {
+      return {
+        video: appSettings.cameraId
+          ? { deviceId: { exact: appSettings.cameraId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+        audio: appSettings.micId
+          ? { deviceId: { exact: appSettings.micId } }
+          : true
+      };
+    }
+
+    async function applySpeakerSinkToAudio() {
+      if (!appSettings.speakerId) return;
+      const els = document.querySelectorAll('audio[id^="peer-audio-"]');
+      for (const el of els) {
+        if (typeof el.setSinkId === 'function') {
+          try { await el.setSinkId(appSettings.speakerId); } catch {}
+        }
+      }
+    }
+
+    async function populateDeviceSelectors() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const camSel = document.getElementById('cameraSelect');
+        const micSel = document.getElementById('micSelect');
+        const spkSel = document.getElementById('speakerSelect');
+
+        const cams = devices.filter((d) => d.kind === 'videoinput');
+        const mics = devices.filter((d) => d.kind === 'audioinput');
+        const spks = devices.filter((d) => d.kind === 'audiooutput');
+
+        camSel.innerHTML = '<option value="">Default Camera</option>' + cams.map((d, i) =>
+          `<option value="${d.deviceId}">${d.label || `Camera ${i + 1}`}</option>`
+        ).join('');
+        micSel.innerHTML = '<option value="">Default Microphone</option>' + mics.map((d, i) =>
+          `<option value="${d.deviceId}">${d.label || `Microphone ${i + 1}`}</option>`
+        ).join('');
+        spkSel.innerHTML = '<option value="">Default Speaker</option>' + spks.map((d, i) =>
+          `<option value="${d.deviceId}">${d.label || `Speaker ${i + 1}`}</option>`
+        ).join('');
+
+        if (appSettings.cameraId) camSel.value = appSettings.cameraId;
+        if (appSettings.micId) micSel.value = appSettings.micId;
+        if (appSettings.speakerId) spkSel.value = appSettings.speakerId;
+      } catch {}
+    }
+
+    async function ensureLocalMedia(forceReplace = false) {
+      if (localStream && !forceReplace) return localStream;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         log('Camera/microphone API unavailable (requires HTTPS or localhost).');
         return null;
       }
       try {
-        localStream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
-          audio: true
-        });
-        localStream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
-        localStream.getVideoTracks().forEach((t) => { t.enabled = !camDisabled && !avatarMode; });
+        const nextStream = await navigator.mediaDevices.getUserMedia(buildMediaConstraints());
+        nextStream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
+        nextStream.getVideoTracks().forEach((t) => { t.enabled = !camDisabled && !avatarMode; });
+
+        if (localStream && forceReplace) {
+          const newAudio = nextStream.getAudioTracks()[0];
+          const newVideo = nextStream.getVideoTracks()[0];
+          for (const [, entry] of peers.entries()) {
+            const senders = entry.pc.getSenders();
+            for (const sender of senders) {
+              if (sender === entry.screenSender) continue;
+              if (sender.track && sender.track.kind === 'audio' && newAudio) {
+                await sender.replaceTrack(newAudio).catch(() => {});
+              }
+              if (sender.track && sender.track.kind === 'video' && newVideo) {
+                await sender.replaceTrack(newVideo).catch(() => {});
+              }
+            }
+          }
+          localStream.getTracks().forEach((t) => t.stop());
+        }
+
+        localStream = nextStream;
         const localVideo = document.getElementById('localVideo');
+        const stageLiveVideo = document.getElementById('stageLiveVideo');
+        if (stageLiveVideo) {
+          stageLiveVideo.srcObject = localStream;
+          stageLiveVideo.play().catch(() => {});
+        }
         localVideo.srcObject = localStream;
         await localVideo.play().catch(() => {});
 
         for (const [, entry] of peers.entries()) {
           attachLocalTracksToPc(entry);
         }
-        log('Camera and microphone enabled.');
+        await populateDeviceSelectors();
+        log('Camera and microphone ready.');
         renderAvatar();
         return localStream;
       } catch (err) {
@@ -811,8 +1200,12 @@
         log(`Peer ${entry.name} (${idStr}) state: ${pc.connectionState}`);
         if (pc.connectionState === 'connected') {
           unlockMediaPlayback();
+          pollWebRtcNetworkStats();
         }
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (pc.connectionState === 'failed') {
+          setNetworkDegradedState(true, 'peer failed');
+        }
+        if (pc.connectionState === 'closed') {
           removePeer(idStr);
         }
       };
@@ -847,6 +1240,7 @@
       if (audio.srcObject !== stream) {
         audio.srcObject = stream;
       }
+      applySpeakerSinkToAudio();
       audio.play().catch(() => {});
     }
 
@@ -872,16 +1266,17 @@
       let video = document.getElementById(`peer-video-${peerId}`);
       if (!tile) {
         tile = document.createElement('div');
-        tile.className = 'video-tile';
+        tile.className = 'relative bg-surface-card border border-outline-subtle rounded-md overflow-hidden min-h-[165px]';
         tile.id = `peer-tile-${peerId}`;
 
         video = document.createElement('video');
         video.id = `peer-video-${peerId}`;
         video.autoplay = true;
         video.playsInline = true;
+        video.className = 'w-full h-full max-h-[260px] object-cover block';
 
         const label = document.createElement('span');
-        label.className = 'tile-label';
+        label.className = 'absolute left-2.5 bottom-2.5 bg-surface/85 text-on-surface border border-outline-subtle px-2 py-0.5 rounded-sm text-xs';
         label.id = `peer-label-${peerId}`;
         label.textContent = peerName;
 
@@ -1047,6 +1442,9 @@
           const blob = await res.blob();
           const audioUrl = URL.createObjectURL(blob);
           const audio = new Audio(audioUrl);
+          if (appSettings.speakerId && typeof audio.setSinkId === 'function') {
+            try { await audio.setSinkId(appSettings.speakerId); } catch {}
+          }
           driveAutoLipSyncFromAudioElement(audio, clean, speakerName, remoteId);
           audio.onended = () => {
             stopAutoLipSync();
@@ -1057,12 +1455,17 @@
         }
       } catch {}
 
-      const estDuration = Math.max(3000, clean.length * 105);
+      const pauseCount = (clean.match(/[,.;:!?]/g) || []).length;
+      const estDuration = Math.max(3800, clean.length * 135 + pauseCount * 280);
       driveAutoLipSyncFromText(clean, estDuration, speakerName, remoteId);
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(clean);
+        const pacedText = clean.replace(/([,;:])/g, '$1 ... ').replace(/([.!?])/g, '$1 ... ');
+        const utter = new SpeechSynthesisUtterance(pacedText);
+        utter.rate = 0.88;
+        utter.pitch = 1.0;
         utter.onend = () => stopAutoLipSync();
+        utter.onerror = () => stopAutoLipSync();
         window.speechSynthesis.speak(utter);
       }
     }
@@ -1083,6 +1486,9 @@
       }
 
       const audio = new Audio(cue.dataUrl);
+      if (appSettings.speakerId && typeof audio.setSinkId === 'function') {
+        audio.setSinkId(appSettings.speakerId).catch(() => {});
+      }
       driveAutoLipSyncFromAudioElement(audio, cue.label, speaker, remoteId);
       audio.onended = () => stopAutoLipSync();
       audio.play().catch(() => {});
@@ -1092,13 +1498,13 @@
       const container = document.getElementById('cueCards');
       container.innerHTML = '';
       if (!savedCues.length) {
-        container.innerHTML = '<span class="muted">Type a script or record a voice cue below—it auto-syncs to the room.</span>';
+        container.innerHTML = '<span class="text-xs text-text-muted">Type a script or record a voice cue on the right—it auto-syncs to the room.</span>';
         return;
       }
       savedCues.forEach((cue) => {
         const btn = document.createElement('button');
-        btn.className = 'cue-btn';
         btn.type = 'button';
+        btn.className = 'bg-surface border border-outline hover:border-primary text-on-surface rounded-DEFAULT px-2.5 py-1.5 text-xs transition duration-150';
         btn.textContent = cue.type === 'audio' ? `🔊 ${cue.label}` : `💬 ${cue.label}`;
         btn.onclick = () => {
           if (cue.type === 'audio') {
@@ -1115,7 +1521,7 @@
       const container = document.getElementById('rosterList');
       container.innerHTML = '';
       if (!roster.length) {
-        container.innerHTML = '<span class="muted">No participants in room yet.</span>';
+        container.innerHTML = '<span class="text-xs text-text-muted">No participants in room yet.</span>';
         return;
       }
 
@@ -1135,7 +1541,7 @@
         }
 
         const row = document.createElement('div');
-        row.className = 'roster-item';
+        row.className = 'flex flex-wrap justify-between items-center gap-2 p-2.5 bg-surface border border-outline-subtle rounded-DEFAULT text-xs';
 
         const info = document.createElement('div');
         const statusTags = [
@@ -1148,15 +1554,16 @@
         ]
           .filter(Boolean)
           .join(' · ');
-        info.innerHTML = `<strong>${person.name}</strong> <div class="muted">${statusTags}</div>`;
+        info.innerHTML = `<strong class="text-on-surface">${person.name}</strong> <div class="text-[11px] text-text-secondary">${statusTags}</div>`;
 
         const actions = document.createElement('div');
-        actions.className = 'row';
+        actions.className = 'flex flex-wrap gap-1.5';
 
         if (role === 'host' && pid !== String(clientId)) {
           if (!person.admitted) {
             const admitBtn = document.createElement('button');
             admitBtn.type = 'button';
+            admitBtn.className = 'bg-primary hover:bg-primary-hover text-on-primary font-semibold rounded-sm px-2.5 py-1 text-xs';
             admitBtn.textContent = 'Admit & Connect';
             admitBtn.onclick = async () => {
               sendWs({ type: 'admit', targetId: person.id, makeSpeaker: true });
@@ -1167,7 +1574,7 @@
           } else {
             const connectBtn = document.createElement('button');
             connectBtn.type = 'button';
-            connectBtn.className = 'secondary';
+            connectBtn.className = 'bg-surface-card hover:bg-surface-muted text-on-surface-card border border-outline rounded-sm px-2.5 py-1 text-xs';
             connectBtn.textContent = 'Connect Video';
             connectBtn.onclick = async () => {
               await ensureLocalMedia();
@@ -1353,6 +1760,34 @@
     document.getElementById('createHostBtn').onclick = () => enterRoom('host');
     document.getElementById('joinGuestBtn').onclick = () => enterRoom('guest');
 
+    // Settings Modal Handlers
+    document.getElementById('openSettingsBtn').onclick = async () => {
+      await populateDeviceSelectors();
+      document.getElementById('autoFailoverToggle').checked = appSettings.autoFailover;
+      document.getElementById('lossThresholdSelect').value = String(appSettings.packetLossThreshold);
+      document.getElementById('settingsModal').hidden = false;
+    };
+    document.getElementById('closeSettingsBtn').onclick = () => {
+      document.getElementById('settingsModal').hidden = true;
+    };
+    document.getElementById('refreshDevicesBtn').onclick = () => populateDeviceSelectors();
+    document.getElementById('applySettingsBtn').onclick = async () => {
+      const prevCam = appSettings.cameraId;
+      const prevMic = appSettings.micId;
+      appSettings.cameraId = document.getElementById('cameraSelect').value;
+      appSettings.micId = document.getElementById('micSelect').value;
+      appSettings.speakerId = document.getElementById('speakerSelect').value;
+      appSettings.autoFailover = document.getElementById('autoFailoverToggle').checked;
+      appSettings.packetLossThreshold = parseFloat(document.getElementById('lossThresholdSelect').value) || 0.12;
+
+      if (localStream && (prevCam !== appSettings.cameraId || prevMic !== appSettings.micId)) {
+        await ensureLocalMedia(true);
+      }
+      await applySpeakerSinkToAudio();
+      document.getElementById('settingsModal').hidden = true;
+      log('Applied audio/video and network failover settings.');
+    };
+
     document.getElementById('copyLinkBtn').onclick = async () => {
       updateInviteLink();
       const link = document.getElementById('inviteLinkInput').value;
@@ -1379,8 +1814,9 @@
       micMuted = !micMuted;
       localStream.getAudioTracks().forEach((t) => { t.enabled = !micMuted; });
       this.textContent = micMuted ? 'Unmute' : 'Mute';
-      this.classList.toggle('danger', micMuted);
-      this.classList.toggle('secondary', !micMuted);
+      this.classList.toggle('bg-error', micMuted);
+      this.classList.toggle('text-on-error', micMuted);
+      this.classList.toggle('bg-surface-muted', !micMuted);
     };
 
     document.getElementById('toggleVideoBtn').onclick = function () {
@@ -1388,15 +1824,18 @@
       camDisabled = !camDisabled;
       localStream.getVideoTracks().forEach((t) => { t.enabled = !camDisabled && !avatarMode; });
       this.textContent = camDisabled ? 'Start Video' : 'Stop Video';
-      this.classList.toggle('danger', camDisabled);
-      this.classList.toggle('secondary', !camDisabled);
+      this.classList.toggle('bg-error', camDisabled);
+      this.classList.toggle('text-on-error', camDisabled);
+      this.classList.toggle('bg-surface-muted', !camDisabled);
       if (camDisabled && Object.keys(avatarState.myPoses).length > 0) {
         avatarMode = true;
         const avBtn = document.getElementById('toggleAvatarBtn');
         avBtn.textContent = 'Avatar Mode: On';
-        avBtn.classList.remove('secondary');
-        renderAvatar();
+        avBtn.classList.remove('bg-surface-muted');
+        avBtn.classList.add('bg-primary', 'text-on-primary');
       }
+      renderAvatar();
+      syncVideoAvatarOverlay();
     };
 
     document.getElementById('shareScreenBtn').onclick = () => {
@@ -1409,10 +1848,33 @@
 
     document.getElementById('stopShareBtn').onclick = () => stopScreenShare();
 
+    document.getElementById('simWeakNetBtn').onclick = async function () {
+      simWeakNet = !simWeakNet;
+      this.textContent = simWeakNet ? 'Simulate Weak Net: On' : 'Simulate Weak Net: Off';
+      this.classList.toggle('bg-error', simWeakNet);
+      this.classList.toggle('text-on-error', simWeakNet);
+      this.classList.toggle('bg-surface-muted', !simWeakNet);
+      this.classList.toggle('text-on-surface-card', !simWeakNet);
+
+      if (simWeakNet) {
+        degradedStreak = 2;
+        healthyStreak = 0;
+        await setNetworkDegradedState(true, 'demo simulation');
+      } else {
+        healthyStreak = 2;
+        degradedStreak = 0;
+        networkDegraded = true;
+        await setNetworkDegradedState(false);
+      }
+    };
+
     document.getElementById('toggleAvatarBtn').onclick = async function () {
       avatarMode = !avatarMode;
+      autoFailoverActive = false;
       this.textContent = avatarMode ? 'Avatar Mode: On' : 'Avatar Mode: Off';
-      this.classList.toggle('secondary', !avatarMode);
+      this.classList.toggle('bg-primary', avatarMode);
+      this.classList.toggle('text-on-primary', avatarMode);
+      this.classList.toggle('bg-surface-muted', !avatarMode);
       if (avatarMode && Object.keys(avatarState.myPoses).length === 0) {
         await captureSevenFaceCues();
       }
@@ -1421,12 +1883,15 @@
       }
       sendWs({ type: 'toggle-avatar-mode', avatarMode });
       renderAvatar();
+      syncVideoAvatarOverlay();
       log('Avatar mode ' + (avatarMode ? 'enabled' : 'disabled') + '.');
     };
 
     document.getElementById('leaveBtn').onclick = () => {
       stopScreenShare();
       stopAutoLipSync();
+      autoFailoverActive = false;
+      networkDegraded = false;
       for (const id of Array.from(peers.keys())) removePeer(id);
       if (localStream) {
         localStream.getTracks().forEach((t) => t.stop());
@@ -1438,6 +1903,8 @@
       }
       document.getElementById('lobbyModal').style.display = 'flex';
       document.getElementById('roomBadge').textContent = 'LOBBY';
+      updateNetworkPill('NET: GOOD', 'good');
+      syncVideoAvatarOverlay();
       log('Left meeting.');
     };
 
@@ -1461,7 +1928,8 @@
         return;
       }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const audioConstraint = appSettings.micId ? { deviceId: { exact: appSettings.micId } } : true;
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
         cueChunks = [];
         cueRecorder = new MediaRecorder(stream);
         cueRecorder.ondataavailable = (ev) => {
@@ -1497,7 +1965,8 @@
         return;
       }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const audioConstraint = appSettings.micId ? { deviceId: { exact: appSettings.micId } } : true;
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
         sttChunks = [];
         sttRecorder = new MediaRecorder(stream);
         sttRecorder.ondataavailable = (ev) => {
@@ -1533,8 +2002,18 @@
       document.getElementById('roomInput').value = params.get('room');
     }
     updateInviteLink();
+    populateDeviceSelectors();
     renderAvatar();
+    syncVideoAvatarOverlay();
     loadIceConfig();
   </script>
 </body>
 </html>
+
+
+
+
+
+
+
+
