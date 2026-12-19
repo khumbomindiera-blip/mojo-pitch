@@ -1,5 +1,7 @@
 ﻿import http from 'http';
+import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import express from 'express';
 import multer from 'multer';
 import { WebSocketServer } from 'ws';
@@ -15,6 +17,58 @@ const TURN_USERNAME = process.env.TURN_USERNAME || '';
 const TURN_CREDENTIAL = process.env.TURN_CREDENTIAL || '';
 
 const publicDir = path.join(process.cwd(), 'public');
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const TRACTION_FILE = path.join(__dirname, 'traction-log.json');
+const ADMIN_KEY = process.env.TRACTION_KEY || 'mojo-admin-2026';
+
+function loadTraction() {
+  try {
+    if (fs.existsSync(TRACTION_FILE)) {
+      return JSON.parse(fs.readFileSync(TRACTION_FILE, 'utf8'));
+    }
+  } catch {}
+  return { events: [] };
+}
+
+function logTraction(event, data = {}) {
+  const entry = {
+    ts: new Date().toISOString(),
+    event,
+    ...data
+  };
+  console.log('[TRACTION]', JSON.stringify(entry));
+  const store = loadTraction();
+  store.events.push(entry);
+  try {
+    fs.writeFileSync(TRACTION_FILE, JSON.stringify(store, null, 2));
+  } catch {}
+}
+
+app.get('/api/traction', (req, res) => {
+  if (req.query.key !== ADMIN_KEY) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  const { events } = loadTraction();
+  const joins = events.filter((e) => e.event === 'room_join');
+  const uniqueUsers = [...new Set(joins.map((e) => (e.name || '').trim().toLowerCase()).filter(Boolean))];
+  const uniqueRooms = [...new Set(joins.map((e) => e.room).filter(Boolean))];
+
+  res.json({
+    total_events: events.length,
+    total_joins: joins.length,
+    unique_users_count: uniqueUsers.length,
+    unique_rooms_count: uniqueRooms.length,
+    feature_usage: {
+      avatar_mode_toggles: events.filter((e) => e.event === 'avatar_mode').length,
+      tts_speaks: events.filter((e) => e.event === 'avatar_speak').length,
+      face_cue_syncs: events.filter((e) => e.event === 'cues_synced').length,
+      screen_shares: events.filter((e) => e.event === 'screen_share').length
+    },
+    recent_events: events.slice(-50).reverse()
+  });
+});
 
 app.use(express.json({ limit: '15mb' }));
 app.use(express.static(publicDir));
@@ -247,6 +301,7 @@ try {
 if (msg.type === 'register-host') {
   leaveCurrentRoom();
   const roomCode = normalizeRoom(msg.room);
+  logTraction('room_join', { role: 'host', name: String(msg.name || '').trim() || 'Host', room: roomCode });
   currentRoom = roomCode;
   const room = getRoom(roomCode);
   room.clients.set(id, {
@@ -269,6 +324,7 @@ if (msg.type === 'register-host') {
 if (msg.type === 'join-guest') {
   leaveCurrentRoom();
   const roomCode = normalizeRoom(msg.room);
+  logTraction('room_join', { role: 'guest', name: String(msg.name || '').trim() || Pitcher #, room: roomCode });
   currentRoom = roomCode;
   const room = getRoom(roomCode);
   room.clients.set(id, {
@@ -294,6 +350,11 @@ const sender = room.clients.get(id);
 if (!sender) return;
 
 if (msg.type === 'guest-upload-pack' || msg.type === 'host-sync-pack') {
+  logTraction('cues_synced', {
+    room: currentRoom,
+    name: sender.name,
+    poseCount: msg.poses ? Object.keys(msg.poses).length : 0
+  });
   if (msg.poses && typeof msg.poses === 'object') sender.poses = msg.poses;
   if (Array.isArray(msg.clips)) sender.clips = msg.clips;
   ws.send(
@@ -334,12 +395,16 @@ if (msg.type === 'set-speaker' && sender.role === 'host') {
 }
 
 if (msg.type === 'toggle-avatar-mode') {
+  logTraction('avatar_mode', { room: currentRoom, name: sender.name, enabled: Boolean(msg.avatarMode) });
   sender.avatarMode = Boolean(msg.avatarMode);
   broadcastRoomRoster(currentRoom);
   return;
 }
 
 if (msg.type === 'screen-share-state') {
+  if (msg.sharing) {
+    logTraction('screen_share', { room: currentRoom, name: sender.name });
+  }
   sender.screenSharing = Boolean(msg.sharing);
   sender.screenStreamId = sender.screenSharing && msg.streamId ? String(msg.streamId) : null;
   broadcastRoomRoster(currentRoom);
@@ -377,6 +442,10 @@ if (
   return;
 }
 
+if (msg.type === 'avatar-speak' && (sender.role === 'host' || sender.admitted)) {
+  logTraction('avatar_speak', { room: currentRoom, name: msg.speakerName || sender.name });
+}
+
 if (sender.role === 'host' || sender.admitted) {
   for (const [peerId, c] of room.clients.entries()) {
     if (peerId !== id && (c.role === 'host' || c.admitted) && c.ws.readyState === 1) {
@@ -402,3 +471,4 @@ leaveCurrentRoom();
 server.listen(PORT, '0.0.0.0', () => {
 console.log(`Mojo pitch server running on port ${PORT}`);
 });
+
