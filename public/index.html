@@ -72,25 +72,6 @@
       vertical-align: middle;
     }
     [hidden] { display: none !important; }
-    .overlap-stage {
-      position: relative;
-      width: 100%;
-      max-width: 520px;
-      height: 300px;
-      border-radius: 14px;
-      overflow: hidden;
-      background: #0F1115;
-      border: 1px solid #2B303C;
-      flex-shrink: 0;
-    }
-    .overlap-layer {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transition: opacity 260ms cubic-bezier(0.2, 0, 0, 1);
-    }
     .layer-video, .layer-avatar {
       position: absolute;
       inset: 0;
@@ -99,9 +80,8 @@
       transition: opacity 280ms cubic-bezier(0.2, 0, 0, 1);
     }
     .stage-hero-avatar {
-      width: 100%;
-      max-width: 440px;
-      height: 270px;
+      width: 168px;
+      height: 168px;
       border-radius: 14px;
       background: #0F1115;
       border: 1px solid #2B303C;
@@ -110,15 +90,9 @@
     }
     @media (max-width: 640px) {
       .stage-hero-avatar {
-      width: 100%;
-      max-width: 440px;
-      height: 270px;
-      border-radius: 14px;
-      background: #0F1115;
-      border: 1px solid #2B303C;
-      flex-shrink: 0;
-      object-fit: cover;
-    }
+        width: 120px;
+        height: 120px;
+      }
     }
   </style>
 </head>
@@ -127,8 +101,8 @@
   <!-- Slim Top Header Bar (52px) -->
   <header class="h-[52px] shrink-0 bg-surface-elevated border-b border-outline-subtle px-4 flex items-center justify-between gap-3">
     <div class="flex items-center gap-2.5 min-w-0">
-      
-      <span class="font-headline font-semibold text-[15px] tracking-tight text-on-surface truncate"><span class="inline-flex items-center gap-2"><img src="/assets/mojoroom-logo.jpg" onerror="this.onerror=null;this.src='/assets/mojoroom-logo.svg';" alt="MojoRoom" class="w-7 h-7 rounded-lg object-cover shrink-0 border border-outline-subtle" /><span>Mojo Pitch Room</span></span></span>
+      <span class="material-symbols-outlined text-primary text-[20px]">graphic_eq</span>
+      <span class="font-headline font-semibold text-[15px] tracking-tight text-on-surface truncate">Mojo Pitch Room</span>
       <span id="roomBadge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container border border-outline">LOBBY</span>
       <span id="netHealthPill" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-surface-card text-success border border-outline-subtle flex items-center gap-1.5">
         <span id="netDot" class="w-1.5 h-1.5 rounded-full bg-success inline-block"></span>
@@ -214,7 +188,7 @@
   </div>
 
   <!-- Main Workspace -->
-  <main class="flex-1 grid grid-cols-1 lg:grid-cols-[1.85fr_1fr] gap-4 p-4 max-w-[1440px] w-full mx-auto">
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-4 p-4 max-w-[1440px] w-full mx-auto">
 
     <!-- Left / Primary Stage -->
     <section class="bg-surface-elevated border border-outline-subtle rounded-md p-4 flex flex-col gap-3.5">
@@ -227,10 +201,7 @@
         </div>
 
         <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          <div id="heroOverlapStage" class="overlap-stage">
-            <video id="stageLiveVideo" autoplay muted playsinline class="overlap-layer opacity-100 z-10"></video>
-            <div id="heroOverlapStage" class="overlap-stage"><video id="stageLiveVideo" autoplay muted playsinline class="overlap-layer opacity-100 z-10"></video><canvas id="avatarCanvas" width="520" height="300" class="overlap-layer opacity-0 z-20"></canvas></div>
-          </div>
+          <canvas id="avatarCanvas" width="200" height="200" class="stage-hero-avatar"></canvas>
           <div class="flex-1 min-w-0">
             <div class="flex items-center justify-between gap-2">
               <strong id="avatarSpeakerName" class="font-headline font-semibold text-base text-on-surface truncate">Real-Face Cue Stage</strong>
@@ -279,7 +250,6 @@
         <button id="toggleVideoBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Stop Video</button>
         <button id="shareScreenBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Share Screen</button>
         <button id="toggleAvatarBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Avatar Mode: Off</button>
-        <button id="simWeakNetBtn" type="button" class="bg-surface-muted hover:bg-outline text-on-surface-card border border-outline-subtle font-medium rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Simulate Weak Net: Off</button>
         <button id="leaveBtn" type="button" class="bg-error hover:bg-error-container text-on-error font-semibold rounded-DEFAULT px-3 py-1.5 text-xs transition duration-150">Leave Meeting</button>
       </div>
     </section>
@@ -349,7 +319,6 @@
     let autoFailoverActive = false;
     let healthyStreak = 0;
     let degradedStreak = 0;
-    let simWeakNet = false;
     let statsTimer = null;
 
     const peers = new Map();
@@ -357,6 +326,9 @@
     const remoteCameraStreams = new Map();
     const pendingRemoteStreams = new Map();
     const peerFaceCues = new Map();
+    const remoteAudioCueSync = new Map();
+    const remoteAvatarActive = new Set();
+    const previousRtpStats = new Map();
 
     const avatarState = {
       cueKey: 'rest',
@@ -394,30 +366,36 @@
 
     function syncVideoAvatarOverlay() {
       const localVid = document.getElementById('localVideo');
-      const stageVid = document.getElementById('stageLiveVideo');
       const overlayCanvas = document.getElementById('localOverlayCanvas');
-      const heroAvatarCanvas = document.getElementById('avatarCanvas');
       const overlayBadge = document.getElementById('stageOverlayBadge');
-      const avatarOnTop = Boolean(avatarMode || autoFailoverActive || camDisabled);
+      const showAvatarOnTop = Boolean(avatarMode || autoFailoverActive || camDisabled);
 
-      if (stageVid && localStream && stageVid.srcObject !== localStream) {
-        stageVid.srcObject = localStream;
-        stageVid.play().catch(() => {});
+      if (overlayCanvas) {
+        overlayCanvas.style.opacity = showAvatarOnTop ? '1' : '0';
       }
-
-      if (heroAvatarCanvas) heroAvatarCanvas.style.opacity = avatarOnTop ? '1' : '0';
-      if (stageVid) stageVid.style.opacity = avatarOnTop ? '0' : '1';
-      if (overlayCanvas) overlayCanvas.style.opacity = avatarOnTop ? '1' : '0';
-      if (localVid) localVid.style.opacity = avatarOnTop ? '0' : '1';
-
+      if (localVid) {
+        localVid.style.opacity = showAvatarOnTop ? '0.18' : '1';
+      }
       if (overlayBadge) {
-        if (autoFailoverActive) overlayBadge.textContent = 'Top: AI Avatar (Weak Network)';
-        else if (avatarMode) overlayBadge.textContent = 'Top: AI Avatar (Manual)';
-        else overlayBadge.textContent = 'Top: Pitcher Live Video';
+        if (autoFailoverActive) {
+          overlayBadge.textContent = 'Layer: AI Avatar (Weak Net)';
+        } else if (avatarMode) {
+          overlayBadge.textContent = 'Layer: AI Avatar (Active)';
+        } else {
+          overlayBadge.textContent = 'Layer: Live Video';
+        }
       }
     }
 
     async function setNetworkDegradedState(degraded, reason = '') {
+      // The guest is the constrained endpoint. A host must not switch its own
+      // camera/avatar merely because an inbound guest stream has degraded.
+      if (role === 'host') {
+        networkDegraded = degraded;
+        updateNetworkPill(degraded ? 'GUEST LINK: LOW' : 'NET: GOOD', degraded ? 'warn' : 'good');
+        return;
+      }
+
       if (!appSettings.autoFailover) {
         networkDegraded = degraded;
         updateNetworkPill(degraded ? 'NET: LOW' : 'NET: GOOD', degraded ? 'warn' : 'good');
@@ -450,7 +428,7 @@
             if (localStream) {
               localStream.getVideoTracks().forEach((t) => { t.enabled = false; });
             }
-            sendWs({ type: 'toggle-avatar-mode', avatarMode: true });
+            sendWs({ type: 'toggle-avatar-mode', avatarMode: true, reason: reason || 'network degradation' });
           }
           renderAvatar();
           syncVideoAvatarOverlay();
@@ -476,7 +454,7 @@
               const localVid = document.getElementById('localVideo');
               if (localVid) localVid.play().catch(() => {});
             }
-            sendWs({ type: 'toggle-avatar-mode', avatarMode: false });
+            sendWs({ type: 'toggle-avatar-mode', avatarMode: false, reason: 'network recovered' });
             syncVideoAvatarOverlay();
             log('Network recovered: Live video seamlessly overlaid back on top.');
           }
@@ -485,11 +463,6 @@
     }
 
     async function pollWebRtcNetworkStats() {
-      if (simWeakNet) {
-        degradedStreak = Math.max(degradedStreak, 2);
-        await setNetworkDegradedState(true, 'simulated weak net');
-        return;
-      }
       if (!navigator.onLine) {
         await setNetworkDegradedState(true, 'offline');
         return;
@@ -502,28 +475,60 @@
       let maxLoss = 0;
       let anyIceDisconnected = false;
 
-      for (const [, entry] of peers.entries()) {
+      for (const [peerId, entry] of peers.entries()) {
         if (!entry.pc) continue;
         if (entry.pc.iceConnectionState === 'disconnected' || entry.pc.iceConnectionState === 'failed') {
           anyIceDisconnected = true;
         }
+
         try {
           const stats = await entry.pc.getStats();
           stats.forEach((report) => {
-            if ((report.type === 'inbound-rtp' || report.type === 'remote-inbound-rtp') && typeof report.packetsLost === 'number') {
-              const received = report.packetsReceived || 0;
-              const lost = report.packetsLost || 0;
-              const total = received + lost;
-              if (total > 0) {
-                maxLoss = Math.max(maxLoss, lost / total);
+            // remote-inbound-rtp reports what the remote receiver observed
+            // about this endpoint's outgoing media. Prefer video because the
+            // first fallback is specifically intended to protect video.
+            if (
+              report.type !== 'remote-inbound-rtp' ||
+              (report.kind && report.kind !== 'video') ||
+              (report.mediaType && report.mediaType !== 'video') ||
+              typeof report.packetsLost !== 'number'
+            ) return;
+
+            const key = `${peerId}:${report.id}`;
+            const previous = previousRtpStats.get(key);
+            const currentLost = Math.max(0, report.packetsLost || 0);
+            const hasReceivedCounter = typeof report.packetsReceived === 'number';
+            const currentReceived = hasReceivedCounter ? Math.max(0, report.packetsReceived) : null;
+
+            // fractionLost is the receiver's interval loss estimate when exposed.
+            if (typeof report.fractionLost === 'number' && report.fractionLost >= 0) {
+              maxLoss = Math.max(maxLoss, report.fractionLost);
+            } else if (previous && hasReceivedCounter) {
+              const deltaLost = currentLost >= previous.lost ? currentLost - previous.lost : currentLost;
+              const deltaReceived = currentReceived >= previous.received
+                ? currentReceived - previous.received
+                : currentReceived;
+              const deltaTotal = deltaLost + deltaReceived;
+              if (deltaTotal > 0) {
+                maxLoss = Math.max(maxLoss, deltaLost / deltaTotal);
               }
             }
+
+            previousRtpStats.set(key, {
+              lost: currentLost,
+              received: currentReceived
+            });
           });
-        } catch {}
+        } catch (err) {
+          // A stats read can fail during renegotiation; the next poll retries.
+        }
       }
 
       if (anyIceDisconnected || maxLoss >= appSettings.packetLossThreshold) {
-        await setNetworkDegradedState(true, anyIceDisconnected ? 'ICE drop' : `${Math.round(maxLoss * 100)}% loss`);
+        await setNetworkDegradedState(
+          true,
+          anyIceDisconnected ? 'ICE drop' : `${Math.round(maxLoss * 100)}% video packet loss`
+        );
       } else {
         await setNetworkDegradedState(false);
       }
@@ -588,10 +593,12 @@
     }
 
     function renderAvatar() {
-      const canvases = [
-        document.getElementById('avatarCanvas'),
-        document.getElementById('localOverlayCanvas')
-      ].filter(Boolean);
+      const canvases = [document.getElementById('avatarCanvas')].filter(Boolean);
+      // The local self-preview must never be overwritten with a remote guest's face.
+      if (role !== 'host' || !avatarState.activeRemoteId) {
+        const localOverlay = document.getElementById('localOverlayCanvas');
+        if (localOverlay) canvases.push(localOverlay);
+      }
       if (!canvases.length) return;
 
       const poses = getActivePoseMap();
@@ -730,212 +737,48 @@
       }
     }
 
-    // Extracts ordered vowel cues (a, e, i, o, u) + lip-closure/pause cues for each word
-    function extractWordVowelAndArticulationCues(word) {
-      const rawWord = String(word || '').toLowerCase();
-      const clean = rawWord.replace(/[^a-z']/g, '');
-      if (!clean) return ['rest'];
-
-      const sequence = [];
-      for (let i = 0; i < clean.length; i++) {
-        const ch = clean[i];
-        const next = clean[i + 1] || '';
-
-        if ('mbp'.includes(ch)) {
-          sequence.push('mm');
-        } else if (ch === 'o' && next === 'o') {
-          sequence.push('o');
-          sequence.push('u');
-          i++;
-        } else if ((ch === 'o' && next === 'u') || (ch === 'o' && next === 'w')) {
-          sequence.push('o');
-          sequence.push('u');
-          i++;
-        } else if ((ch === 'e' && next === 'e') || (ch === 'e' && next === 'a')) {
-          sequence.push('e');
-          i++;
-        } else if (ch === 'a' && next === 'i') {
-          sequence.push('a');
-          sequence.push('i');
-          i++;
-        } else if (ch === 'a') {
-          sequence.push('a');
-        } else if (ch === 'e') {
-          sequence.push('e');
-        } else if (ch === 'i') {
-          sequence.push('i');
-        } else if (ch === 'o') {
-          sequence.push('o');
-        } else if (ch === 'u') {
-          sequence.push('u');
-        } else if (ch === 'y' && i === clean.length - 1) {
-          sequence.push('i');
-        }
+    function textToCueSequence(text) {
+      const clean = String(text || '').toLowerCase();
+      const seq = [];
+      for (const ch of clean) {
+        if ('mbp'.includes(ch)) seq.push('mm');
+        else if ('a'.includes(ch)) seq.push('a');
+        else if ('e'.includes(ch)) seq.push('e');
+        else if ('i'.includes(ch)) seq.push('i');
+        else if ('o'.includes(ch)) seq.push('o');
+        else if ('u'.includes(ch)) seq.push('u');
+        else if (ch === ' ' || ch === ',' || ch === '.') seq.push('rest');
       }
-
-      // Guarantee at least one mouth pose if a short/consonant-only token appears
-      if (!sequence.length) {
-        sequence.push('mm');
-      }
-      return sequence;
-    }
-
-    function wordToArticulationCues(word) {
-      return extractWordVowelAndArticulationCues(word);
-    }
-
-    function buildWordTimeline(text, totalDurationMs) {
-      const tokens = String(text || '').trim().split(/\s+/).filter(Boolean);
-      if (!tokens.length) {
-        return [{ cue: 'rest', word: '', chain: [], at: 0, end: 250 }];
-      }
-
-      // Weight words naturally while keeping multi-vowel words crisp and responsive
-      const weights = tokens.map((tok) => {
-        const cleanLen = Math.max(2, tok.replace(/[^a-zA-Z']/g, '').length);
-        let w = cleanLen * 1.1;
-        if (/[.!?]$/.test(tok)) w += 2.4;
-        else if (/[,;:]$/.test(tok)) w += 1.4;
-        return w;
-      });
-
-      const totalWeight = weights.reduce((acc, n) => acc + n, 0) || 1;
-      const events = [];
-      let cursor = 0;
-
-      tokens.forEach((tok, idx) => {
-        const cleanWord = tok.replace(/^[^a-zA-Z0-9']+|[^a-zA-Z0-9']+$/g, '') || tok;
-        const cues = extractWordVowelAndArticulationCues(tok);
-        const minPerCueMs = 175;
-        const wordSpan = Math.max(cues.length * minPerCueMs, (totalDurationMs * weights[idx]) / totalWeight);
-        const step = wordSpan / cues.length;
-
-        cues.forEach((cue, cIdx) => {
-          const startAt = cursor + cIdx * step;
-          events.push({
-            cue,
-            word: cleanWord,
-            chain: cues,
-            at: startAt,
-            end: startAt + step
-          });
-        });
-
-        cursor += wordSpan;
-
-        if (/[.!?]$/.test(tok)) {
-          events.push({ cue: 'rest', word: cleanWord, chain: [], at: cursor, end: cursor + 240 });
-          cursor += 240;
-        } else if (/[,;:]$/.test(tok)) {
-          events.push({ cue: 'rest', word: cleanWord, chain: [], at: cursor, end: cursor + 140 });
-          cursor += 140;
-        } else if (idx < tokens.length - 1) {
-          events.push({ cue: 'mm', word: cleanWord, chain: [], at: cursor, end: cursor + 65 });
-          cursor += 65;
-        }
-      });
-
-      events.push({ cue: 'rest', word: '', chain: [], at: cursor + 60, end: cursor + 180 });
-      return events;
-    }
-
-    let lipSyncRafId = null;
-    let lastRenderedCueKey = null;
-    let lastRenderedStatus = '';
-
-    function applyTimelineEvent(ev) {
-      if (!ev) return;
-      const cueChanged = avatarState.cueKey !== ev.cue || lastRenderedCueKey !== ev.cue;
-      avatarState.cueKey = ev.cue;
-
-      const cueTextEl = document.getElementById('avatarCueText');
-      let nextStatus = '';
-      if (ev.word && ev.chain && ev.chain.length > 0) {
-        const chainStr = ev.chain.map((c) => c.toUpperCase()).join(' → ');
-        nextStatus = `Speaking "${ev.word}" → [${chainStr}] · Active: [${ev.cue.toUpperCase()}]`;
-      } else if (ev.word) {
-        nextStatus = `Speaking "${ev.word}" → [${ev.cue.toUpperCase()}]`;
-      }
-
-      if (cueTextEl && nextStatus && nextStatus !== lastRenderedStatus) {
-        cueTextEl.textContent = nextStatus;
-        lastRenderedStatus = nextStatus;
-      }
-
-      if (cueChanged) {
-        lastRenderedCueKey = ev.cue;
-        renderAvatar();
-      }
+      return seq.length ? seq : ['mm', 'a', 'e', 'o', 'i', 'u', 'rest'];
     }
 
     function driveAutoLipSyncFromText(text, durationMs = 4200, speakerName = myName, remoteId = null) {
-      stopAutoLipSync();
+      if (avatarState.speakingTimer) clearInterval(avatarState.speakingTimer);
+      const seq = textToCueSequence(text);
+      let idx = 0;
       avatarState.speakerName = speakerName;
       avatarState.activeRemoteId = remoteId;
+      const stepMs = 300;
+      const started = Date.now();
+      const totalMs = Math.max(durationMs, Math.min(15000, seq.length * 260));
 
-      const timeline = buildWordTimeline(text, durationMs);
-      const started = performance.now();
-      const totalSpan = timeline[timeline.length - 1].end + 80;
-      let eventIdx = 0;
+      avatarState.cueKey = seq[0];
+      renderAvatar();
 
-      applyTimelineEvent(timeline[0]);
-
-      const tick = (now) => {
-        const elapsed = now - started;
-        while (eventIdx + 1 < timeline.length && elapsed >= timeline[eventIdx + 1].at) {
-          eventIdx++;
-          applyTimelineEvent(timeline[eventIdx]);
-        }
-        if (elapsed >= totalSpan) {
+      avatarState.speakingTimer = setInterval(() => {
+        if (Date.now() - started >= totalMs) {
           stopAutoLipSync();
           return;
         }
-        lipSyncRafId = requestAnimationFrame(tick);
-      };
-
-      lipSyncRafId = requestAnimationFrame(tick);
+        avatarState.cueKey = seq[idx % seq.length];
+        idx++;
+        renderAvatar();
+      }, stepMs);
     }
 
     function driveAutoLipSyncFromAudioElement(audioEl, cueLabel = '', speakerName = myName, remoteId = null) {
-      stopAutoLipSync();
       avatarState.speakerName = speakerName;
       avatarState.activeRemoteId = remoteId;
-
-      const hasWords = Boolean(cueLabel && /[a-zA-Z]/.test(cueLabel));
-      const baseMs = Math.max(2400, (cueLabel || '').length * 95);
-      const timeline = hasWords ? buildWordTimeline(cueLabel, baseMs) : null;
-
-      if (timeline && timeline.length > 0) {
-        const startPerf = performance.now();
-        let eventIdx = 0;
-        applyTimelineEvent(timeline[0]);
-
-        const syncLoop = (now) => {
-          if (audioEl.ended) {
-            stopAutoLipSync();
-            return;
-          }
-          const durationMs = (audioEl.duration && isFinite(audioEl.duration) && audioEl.duration > 0)
-            ? audioEl.duration * 1000
-            : baseMs;
-          const posMs = (!audioEl.paused && audioEl.currentTime > 0)
-            ? audioEl.currentTime * 1000
-            : (now - startPerf);
-          const scale = timeline[timeline.length - 1].end / Math.max(1, durationMs);
-          const mappedMs = posMs * scale;
-
-          while (eventIdx + 1 < timeline.length && mappedMs >= timeline[eventIdx + 1].at) {
-            eventIdx++;
-            applyTimelineEvent(timeline[eventIdx]);
-          }
-          lipSyncRafId = requestAnimationFrame(syncLoop);
-        };
-
-        lipSyncRafId = requestAnimationFrame(syncLoop);
-        return;
-      }
-
-      // Pure non-text audio fallback using lightweight RMS energy check
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         const ctx = new AudioCtx();
@@ -944,47 +787,46 @@
         analyser.fftSize = 256;
         src.connect(analyser);
         analyser.connect(ctx.destination);
-        const timeData = new Uint8Array(analyser.fftSize);
-        const vowels = ['a', 'e', 'i', 'o', 'u'];
-        let vIdx = 0;
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const seq = ['mm', 'rest', 'a', 'e', 'i', 'o', 'u'];
+        let tick = 0;
+        let lastSwitch = 0;
 
-        const audioTick = () => {
+        const loop = (now) => {
           if (audioEl.paused || audioEl.ended) {
             stopAutoLipSync();
             ctx.close().catch(() => {});
             return;
           }
-          analyser.getByteTimeDomainData(timeData);
-          let sumSq = 0;
-          for (let i = 0; i < timeData.length; i++) {
-            const norm = (timeData[i] - 128) / 128;
-            sumSq += norm * norm;
-          }
-          const rms = Math.sqrt(sumSq / timeData.length);
-          const nextCue = rms < 0.015 ? 'rest' : vowels[vIdx++ % vowels.length];
-          if (avatarState.cueKey !== nextCue) {
-            avatarState.cueKey = nextCue;
+          if (!lastSwitch || now - lastSwitch >= 280) {
+            lastSwitch = now;
+            analyser.getByteFrequencyData(data);
+            let sum = 0;
+            for (let i = 0; i < 24; i++) sum += data[i];
+            const avg = sum / 24;
+            if (avg < 14) {
+              avatarState.cueKey = 'rest';
+            } else if (avg < 35) {
+              avatarState.cueKey = 'mm';
+            } else {
+              avatarState.cueKey = seq[(tick % (seq.length - 2)) + 2];
+              tick++;
+            }
             renderAvatar();
           }
-          lipSyncRafId = requestAnimationFrame(audioTick);
+          requestAnimationFrame(loop);
         };
-        lipSyncRafId = requestAnimationFrame(audioTick);
+        requestAnimationFrame(loop);
       } catch {
-        driveAutoLipSyncFromText('a e i o u', 2400, speakerName, remoteId);
+        driveAutoLipSyncFromText(cueLabel || 'mm rest a e i o u', 4200, speakerName, remoteId);
       }
     }
 
     function stopAutoLipSync() {
-      if (lipSyncRafId !== null) {
-        cancelAnimationFrame(lipSyncRafId);
-        lipSyncRafId = null;
-      }
       if (avatarState.speakingTimer) {
         clearInterval(avatarState.speakingTimer);
         avatarState.speakingTimer = null;
       }
-      lastRenderedCueKey = 'rest';
-      lastRenderedStatus = '';
       avatarState.cueKey = 'rest';
       renderAvatar();
     }
@@ -1091,11 +933,6 @@
 
         localStream = nextStream;
         const localVideo = document.getElementById('localVideo');
-        const stageLiveVideo = document.getElementById('stageLiveVideo');
-        if (stageLiveVideo) {
-          stageLiveVideo.srcObject = localStream;
-          stageLiveVideo.play().catch(() => {});
-        }
         localVideo.srcObject = localStream;
         await localVideo.play().catch(() => {});
 
@@ -1242,6 +1079,9 @@
       }
       applySpeakerSinkToAudio();
       audio.play().catch(() => {});
+      if (role === 'host' && remoteAvatarActive.has(String(peerId))) {
+        startRemoteAudioCueSync(String(peerId));
+      }
     }
 
     function removePeer(peerId) {
@@ -1254,6 +1094,17 @@
       remoteScreenStreams.delete(idStr);
       remoteCameraStreams.delete(idStr);
       peerFaceCues.delete(idStr);
+      for (const key of previousRtpStats.keys()) {
+        if (key.startsWith(`${idStr}:`)) previousRtpStats.delete(key);
+      }
+      remoteAvatarActive.delete(idStr);
+      stopRemoteAudioCueSync(idStr);
+      const audioSync = remoteAudioCueSync.get(idStr);
+      if (audioSync) {
+        if (audioSync.raf) cancelAnimationFrame(audioSync.raf);
+        audioSync.ctx.close().catch(() => {});
+        remoteAudioCueSync.delete(idStr);
+      }
       const tile = document.getElementById(`peer-tile-${idStr}`);
       if (tile) tile.remove();
       const audio = document.getElementById(`peer-audio-${idStr}`);
@@ -1455,17 +1306,12 @@
         }
       } catch {}
 
-      const pauseCount = (clean.match(/[,.;:!?]/g) || []).length;
-      const estDuration = Math.max(3800, clean.length * 135 + pauseCount * 280);
+      const estDuration = Math.max(3000, clean.length * 105);
       driveAutoLipSyncFromText(clean, estDuration, speakerName, remoteId);
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
-        const pacedText = clean.replace(/([,;:])/g, '$1 ... ').replace(/([.!?])/g, '$1 ... ');
-        const utter = new SpeechSynthesisUtterance(pacedText);
-        utter.rate = 0.88;
-        utter.pitch = 1.0;
+        const utter = new SpeechSynthesisUtterance(clean);
         utter.onend = () => stopAutoLipSync();
-        utter.onerror = () => stopAutoLipSync();
         window.speechSynthesis.speak(utter);
       }
     }
@@ -1517,6 +1363,125 @@
       });
     }
 
+    function setRemoteAvatarMode(peerId, enabled, peerName = 'Guest', reason = '') {
+      const id = String(peerId || '');
+      if (!id || role !== 'host') return;
+
+      const tile = document.getElementById(`peer-tile-${id}`);
+      const cueEntry = peerFaceCues.get(id);
+      if (enabled) {
+        const wasAlreadyActive = remoteAvatarActive.has(id) && String(avatarState.activeRemoteId) === id;
+        remoteAvatarActive.add(id);
+        avatarState.activeRemoteId = id;
+        avatarState.speakerName = peerName || (cueEntry && cueEntry.name) || 'Guest';
+        if (!wasAlreadyActive) avatarState.cueKey = 'rest';
+        if (tile) tile.style.display = 'none';
+
+        const badge = document.getElementById('stageOverlayBadge');
+        if (badge) badge.textContent = 'Guest avatar · live audio';
+        const cueText = document.getElementById('avatarCueText');
+        if (cueText) cueText.textContent = `${avatarState.speakerName} is continuing on live audio using prerecorded facial cues.`;
+        renderAvatar();
+        startRemoteAudioCueSync(id);
+        if (!wasAlreadyActive) {
+          log(`${avatarState.speakerName}: host-side avatar activated${reason ? ` (${reason})` : ''}.`);
+        }
+      } else {
+        remoteAvatarActive.delete(id);
+        if (tile) tile.style.display = '';
+        stopRemoteAudioCueSync(id);
+
+        if (String(avatarState.activeRemoteId) === id) {
+          avatarState.activeRemoteId = null;
+          avatarState.speakerName = 'Real-Face Cue Stage';
+          avatarState.cueKey = 'rest';
+        }
+        const badge = document.getElementById('stageOverlayBadge');
+        if (badge) badge.textContent = 'Layer: Live Video';
+        const cueText = document.getElementById('avatarCueText');
+        if (cueText) cueText.textContent = 'Live video restored.';
+        renderAvatar();
+        log(`${peerName || 'Guest'}: host-side avatar deactivated; live video restored.`);
+      }
+    }
+
+    function startRemoteAudioCueSync(peerId) {
+      const id = String(peerId);
+      const audioEl = document.getElementById(`peer-audio-${id}`);
+      if (!audioEl) return;
+
+      const existingState = remoteAudioCueSync.get(id);
+      if (existingState) {
+        if (!existingState.raf) {
+          existingState.ctx.resume().catch(() => {});
+          existingState.raf = requestAnimationFrame(existingState.tick);
+        }
+        return;
+      }
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaElementSource(audioEl);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        analyser.connect(ctx.destination);
+
+        const samples = new Uint8Array(analyser.fftSize);
+        const vowelCues = ['a', 'e', 'i', 'o', 'u', 'mm'];
+        let frame = 0;
+        let lastUpdate = 0;
+        const state = { ctx, source, analyser, raf: null, tick: null };
+        remoteAudioCueSync.set(id, state);
+
+        const tick = (now) => {
+          if (!remoteAvatarActive.has(id) || String(avatarState.activeRemoteId) !== id) {
+            state.raf = null;
+            return;
+          }
+          if (!audioEl.paused && !audioEl.ended && now - lastUpdate >= 180) {
+            lastUpdate = now;
+            analyser.getByteTimeDomainData(samples);
+            let energy = 0;
+            for (let i = 0; i < samples.length; i++) {
+              const value = (samples[i] - 128) / 128;
+              energy += value * value;
+            }
+            const rms = Math.sqrt(energy / samples.length);
+            if (rms < 0.018) {
+              avatarState.cueKey = 'rest';
+            } else {
+              avatarState.cueKey = vowelCues[frame % vowelCues.length];
+              frame++;
+            }
+            renderAvatar();
+          }
+          state.raf = requestAnimationFrame(tick);
+        };
+        state.tick = tick;
+
+        ctx.resume().catch(() => {});
+        state.raf = requestAnimationFrame(tick);
+      } catch (err) {
+        log(`Remote audio cue sync unavailable: ${err.message}`);
+      }
+    }
+
+    function stopRemoteAudioCueSync(peerId) {
+      const id = String(peerId);
+      const state = remoteAudioCueSync.get(id);
+      if (state && state.raf) {
+        cancelAnimationFrame(state.raf);
+        state.raf = null;
+      }
+      if (String(avatarState.activeRemoteId) === id) {
+        avatarState.cueKey = 'rest';
+        renderAvatar();
+      }
+    }
+
     function renderRoster(roster = [], activeSpeakerId = null) {
       const container = document.getElementById('rosterList');
       container.innerHTML = '';
@@ -1527,6 +1492,13 @@
 
       roster.forEach((person) => {
         const pid = String(person.id);
+        if (role === 'host' && person.role === 'guest' && person.admitted) {
+          if (person.avatarMode) {
+            setRemoteAvatarMode(pid, true, person.name, 'participant roster update');
+          } else if (remoteAvatarActive.has(pid)) {
+            setRemoteAvatarMode(pid, false, person.name);
+          }
+        }
         if (pid !== String(clientId)) {
           if (person.screenSharing && person.screenStreamId) {
             remoteScreenStreams.set(pid, String(person.screenStreamId));
@@ -1655,6 +1627,9 @@
             avatarState.activeRemoteId = String(msg.speaker.id);
             avatarState.speakerName = msg.speaker.name || 'Speaker';
             renderAvatar();
+            if (role === 'host' && remoteAvatarActive.has(String(msg.speaker.id))) {
+              startRemoteAudioCueSync(String(msg.speaker.id));
+            }
           }
           return;
         }
@@ -1670,6 +1645,23 @@
               avatarState.speakerName = msg.fromName || 'Peer';
             }
             renderAvatar();
+            if (role === 'host' && remoteAvatarActive.has(String(msg.from))) {
+              startRemoteAudioCueSync(String(msg.from));
+            }
+          }
+          return;
+        }
+
+        if (msg.type === 'avatar-mode-changed' && msg.from) {
+          const senderId = String(msg.from);
+          const cached = peerFaceCues.get(senderId);
+          if (role === 'host') {
+            setRemoteAvatarMode(
+              senderId,
+              Boolean(msg.enabled),
+              msg.fromName || (cached && cached.name) || 'Guest',
+              msg.reason || 'network mode change'
+            );
           }
           return;
         }
@@ -1848,26 +1840,6 @@
 
     document.getElementById('stopShareBtn').onclick = () => stopScreenShare();
 
-    document.getElementById('simWeakNetBtn').onclick = async function () {
-      simWeakNet = !simWeakNet;
-      this.textContent = simWeakNet ? 'Simulate Weak Net: On' : 'Simulate Weak Net: Off';
-      this.classList.toggle('bg-error', simWeakNet);
-      this.classList.toggle('text-on-error', simWeakNet);
-      this.classList.toggle('bg-surface-muted', !simWeakNet);
-      this.classList.toggle('text-on-surface-card', !simWeakNet);
-
-      if (simWeakNet) {
-        degradedStreak = 2;
-        healthyStreak = 0;
-        await setNetworkDegradedState(true, 'demo simulation');
-      } else {
-        healthyStreak = 2;
-        degradedStreak = 0;
-        networkDegraded = true;
-        await setNetworkDegradedState(false);
-      }
-    };
-
     document.getElementById('toggleAvatarBtn').onclick = async function () {
       avatarMode = !avatarMode;
       autoFailoverActive = false;
@@ -2009,13 +1981,3 @@
   </script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
