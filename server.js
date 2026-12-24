@@ -23,7 +23,7 @@ const publicDir = path.join(process.cwd(), 'public');
 
 // --- Lightweight Traction & Audit Logger ---
 const TRACTION_FILE = path.join(__dirname, 'traction-log.json');
-const ADMIN_KEY = process.env.TRACTION_KEY || 'mojo-admin-2026';
+const ADMIN_KEY = process.env.TRACTION_KEY || '';
 
 function maskIp(rawIp) {
   if (!rawIp) return 'unknown';
@@ -107,7 +107,7 @@ app.use(express.static(publicDir));
 
 // JSON API endpoint
 app.get('/api/traction', (req, res) => {
-  if (req.query.key !== ADMIN_KEY) {
+  if (!ADMIN_KEY || req.query.key !== ADMIN_KEY) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
   const summary = buildTractionSummary();
@@ -124,7 +124,7 @@ app.get('/api/traction', (req, res) => {
 
 // Official HTML Audit Dashboard with Print-to-PDF support
 app.get('/traction', (req, res) => {
-  if (req.query.key !== ADMIN_KEY) {
+  if (!ADMIN_KEY || req.query.key !== ADMIN_KEY) {
     return res.status(401).send('Unauthorized. Append ?key=YOUR_KEY to the URL.');
   }
   const summary = buildTractionSummary();
@@ -761,13 +761,29 @@ wss.on('connection', (ws, req) => {
         clientId,
         maskedIp
       });
-      ws.send(
-        JSON.stringify({
-          type: 'pack-ack',
-          poseCount: Object.keys(sender.poses).length,
-          clipCount: sender.clips.length
-        })
-      );
+
+      ws.send(JSON.stringify({
+        type: 'pack-ack',
+        poseCount: Object.keys(sender.poses).length,
+        clipCount: sender.clips.length
+      }));
+
+      // Cue packages must reach the host before a network failure occurs.
+      // Do not rely only on active-speaker broadcasts: guests may recapture
+      // cues after joining or after the host has already selected them.
+      const packPayload = JSON.stringify({
+        type: 'guest-upload-pack',
+        from: id,
+        fromName: sender.name,
+        poses: sender.poses,
+        clips: sender.clips
+      });
+      for (const [peerId, peer] of room.clients.entries()) {
+        if (peerId !== id && (peer.role === 'host' || peer.admitted) && peer.ws.readyState === 1) {
+          peer.ws.send(packPayload);
+        }
+      }
+
       broadcastRoomRoster(currentRoom);
       if (room.activeSpeakerId === id) {
         broadcastActiveSpeaker(currentRoom);
@@ -807,6 +823,22 @@ wss.on('connection', (ws, req) => {
         clientId,
         maskedIp
       });
+
+      // Explicit event for the host-side renderer. A roster update alone
+      // reports status but does not tell the host to replace the guest tile.
+      const avatarPayload = JSON.stringify({
+        type: 'avatar-mode-changed',
+        from: id,
+        fromName: sender.name,
+        enabled: sender.avatarMode,
+        reason: String(msg.reason || '')
+      });
+      for (const [peerId, peer] of room.clients.entries()) {
+        if (peerId !== id && (peer.role === 'host' || peer.admitted) && peer.ws.readyState === 1) {
+          peer.ws.send(avatarPayload);
+        }
+      }
+
       broadcastRoomRoster(currentRoom);
       return;
     }
